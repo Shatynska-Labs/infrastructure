@@ -113,6 +113,10 @@ SPECIFIED traces to a delta's SHALL text or scenario; DERIVED to `design.md`/`ta
 - `test_every_environments_list_is_empty` — red at authoring on real content: both `production.yml` and `staging.yml` set a non-empty list. Fixture discriminators: `TestTheWidenedListCheckDiscriminates` (sound posture passes; widened env, unset env, widened `all`, directory layout each reported).
 - `test_every_drop_in_task_carries_sshds_validation` and `test_the_drop_in_notifies_and_is_flushed_before_sshd_t` — red at authoring only on the existence limb (no drop-in task yet); that establishes the task's absence, not the validation or ordering limbs. Those limbs are discriminated by `TestTheDropInChecksDiscriminate` (sound shape passes; missing `validate`, `visudo`, `sshd -t` without the file, no drop-in, block nesting, missing flush, flush after read, no `notify` each reported).
 
+## Added during implementation
+
+- `ansible/roles/hardening/molecule/reconcile-single-address-and-rule-shapes/` — written by the implementer after `ai-toolkit:change-code-reviewer` found that a `/32` entry was added and then deleted by the reconcile (UFW stores it without the prefix), and that the rule matcher missed ranges and commented rules and mistook a source port for SSH. Traces to *Public SSH Is Closed Outside a Host's Bootstrap*, scenarios "A bootstrap converge admits the operator's range for that run" and "A stale public SSH rule is removed by a converge". Not independently derived, which is why it is listed here. Red against commit `8e48d85` (idempotence failed on the add/delete pair), green after the fix.
+
 ## Obsolete-test candidates
 
 Every entry is a **candidate for human confirmation**, not a conclusion. Found by searching the three dispatched globs only (`terraform/modules/server/tests/`, `ansible/roles/hardening/molecule/`, `.github/tests/`) for `ssh_allowed_cidrs`, `hardening_ssh_allowed_cidrs`, port-22 firewall assertions, `sshd`, and the operator range; no earlier `test-plan.md` was supplied.
