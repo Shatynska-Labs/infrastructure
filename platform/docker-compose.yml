@@ -2,6 +2,14 @@ services:
   traefik:
     image: traefik:v3.7.19
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 50 MiB,
+    # staging 81 MiB. Limit is the smallest of 64m/128m/192m/256m/384m/512m/
+    # 768m/1g at least 2x the higher peak (64m floor); memswap_limit equal to
+    # it denies swap, so a breach is an OOM kill, not shared-swap thrash.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 192m
+    memswap_limit: 192m
     command:
       - --providers.docker=true
       # Only route containers that opt in via a `traefik.enable=true`
@@ -125,6 +133,18 @@ services:
     # mount below, whose path is coupled to this tag.
     image: postgres:18.6
     restart: unless-stopped
+    # Memory: sized from configuration, not usage (working-set peak read
+    # 2026-11-30: production 35 MiB, staging 51 MiB -- below its own buffer
+    # pool). PostgreSQL 18 defaults (no -c flags here): shared_buffers 128 MB
+    # + ~30 MiB postmaster and auxiliaries + 3 autovacuum workers x
+    # maintenance_work_mem 64 MB = 192 MiB, leaving ~162 MiB for backends: ~16
+    # at ~10 MiB each, 4x the observed peak of 3 (production) / 4 (staging)
+    # backends (pg_stat_database_numbackends, summed). An OOM kill normally
+    # lands on a backend, and the postmaster then runs crash recovery.
+    # memswap_limit equal to the limit denies swap.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 512m
+    memswap_limit: 512m
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -188,6 +208,14 @@ services:
   node-exporter:
     image: prom/node-exporter:v1.13.1
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 17 MiB,
+    # staging 17 MiB. Limit is the smallest of 64m/128m/192m/256m/384m/512m/
+    # 768m/1g at least 2x the higher peak (64m floor); memswap_limit equal to
+    # it denies swap, so a breach is an OOM kill, not shared-swap thrash.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 64m
+    memswap_limit: 64m
     command:
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
@@ -225,6 +253,14 @@ services:
     # fix-cadvisor-containerd-snapshotter's design.md.
     image: ghcr.io/google/cadvisor:v0.61.1
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 65 MiB,
+    # staging 115 MiB. Limit is the smallest of 64m/128m/192m/256m/384m/512m/
+    # 768m/1g at least 2x the higher peak (64m floor); memswap_limit equal to
+    # it denies swap, so a breach is an OOM kill, not shared-swap thrash.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 256m
+    memswap_limit: 256m
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
@@ -250,6 +286,14 @@ services:
   postgres-exporter:
     image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 21 MiB,
+    # staging 22 MiB. Limit is the smallest of 64m/128m/192m/256m/384m/512m/
+    # 768m/1g at least 2x the higher peak (64m floor); memswap_limit equal to
+    # it denies swap, so a breach is an OOM kill, not shared-swap thrash.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 64m
+    memswap_limit: 64m
     environment:
       # `pgexporter` is a fixed, non-secret role name (documented in
       # README.md's manual role-creation step below); only its password is
@@ -304,6 +348,15 @@ services:
   prometheus:
     image: prom/prometheus:v3.16.0
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 269 MiB,
+    # staging 185 MiB. The 2x rule gives 768m; 1g instead, because WAL replay on
+    # restart needs more than steady state and an OOM loop here blinds the
+    # alerting that would report it. --auto-gomemlimit (on by default) sets
+    # GOMEMLIMIT to 0.9 of this. memswap_limit equal to it denies swap.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 1g
+    memswap_limit: 1g
     labels:
       # apply-shipped-config-on-deploy. This is not metadata; it is what makes a
       # change to the configs below reach the host at all.
@@ -329,7 +382,7 @@ services:
       # Editing either config below means regenerating this. The static check in
       # .github/tests fails the pull request and names the value it should hold,
       # so this is a paste rather than a calculation.
-      platform.config-checksum: "b33741009644"
+      platform.config-checksum: "6bc60c63ba83"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -364,6 +417,14 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.35.0
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 23 MiB,
+    # staging 32 MiB. Limit is the smallest of 64m/128m/192m/256m/384m/512m/
+    # 768m/1g at least 2x the higher peak (64m floor); memswap_limit equal to
+    # it denies swap, so a breach is an OOM kill, not shared-swap thrash.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 64m
+    memswap_limit: 64m
     labels:
       # apply-shipped-config-on-deploy -- see the prometheus service above for
       # why this exists and how the value is computed. This one covers
@@ -399,6 +460,14 @@ services:
   grafana:
     image: grafana/grafana:13.3.1
     restart: unless-stopped
+    # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
+    # its full history (28 d production, 29 d staging): production 325 MiB,
+    # staging 476 MiB. Limit is the smallest of 64m/128m/192m/256m/384m/512m/
+    # 768m/1g at least 2x the higher peak (64m floor); memswap_limit equal to
+    # it denies swap, so a breach is an OOM kill, not shared-swap thrash.
+    # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
+    mem_limit: 1g
+    memswap_limit: 1g
     # On EVERY start, set the admin password to the delivered value, then hand
     # over to the image's own entrypoint. Without this, Grafana keeps accepting
     # the password its database was first created with, whatever a deploy
@@ -433,7 +502,7 @@ services:
       # dashboards. A change to any of them moves it, including the last, and a
       # change to none of the others' configs does not. Regenerate it when any
       # of the five changes; the static check names the correct value.
-      platform.config-checksum: "a30c32a2a7bc"
+      platform.config-checksum: "815104ca2019"
     environment:
       # Never left at its image default -- see iac-platform-services's
       # "The dashboard interface has no default credential" scenario.
@@ -574,6 +643,24 @@ configs:
               annotations:
                 summary: "Container {{ $$labels.name }} is crash-looping or was OOM-killed"
                 description: "{{ $$labels.name }} has restarted repeatedly or hit an OOM kill in the last 10 minutes."
+
+            # A container holding its working set near the memory limit it
+            # declares, sustained -- so a limit sized too tight is seen before
+            # it OOM-kills. `> 0` drops unlimited containers, which cAdvisor
+            # reports as limit 0: dividing by 0 gives +Inf and would fire for
+            # every one of them. `name` is in `on (...)` because one-to-one
+            # matching under `on` keeps only the listed labels.
+            - alert: ContainerNearMemoryLimit
+              expr: >-
+                container_memory_working_set_bytes{name!=""}
+                / on (id, name) (container_spec_memory_limit_bytes{name!=""} > 0)
+                > 0.9
+              for: 15m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Container {{ $$labels.name }} is above 90% of its memory limit"
+                description: "{{ $$labels.name }} has held its working set above 90% of its memory limit for 15 minutes; an OOM kill follows if it reaches the limit."
 
             - alert: HostDiskPressure
               expr: >-
@@ -917,7 +1004,9 @@ configs:
             "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "targets": [
-              { "expr": "sum by (name) (container_memory_usage_bytes{name!=\"\"})", "legendFormat": "{{name}}" }
+              { "expr": "sum by (name) (container_memory_working_set_bytes{name!=\"\"})", "legendFormat": "{{name}} working set" },
+              { "expr": "container_spec_memory_limit_bytes{name!=\"\"} > 0", "legendFormat": "{{name}} limit" },
+              { "expr": "sum by (name) (container_memory_usage_bytes{name!=\"\"})", "legendFormat": "{{name}} usage" }
             ]
           },
           {
