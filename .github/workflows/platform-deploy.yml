@@ -647,7 +647,7 @@ jobs:
           # one of them is evidence.
           if [ -n "$altered" ]; then
             echo "::warning::these rendered values carry a character the rendering this replaces alters in SOME position:$altered"
-            echo "::notice::that is not yet evidence any of them WAS altered -- detection is by presence, never by position, because testing position here would re-derive the parser's rules where nothing can exercise them. To tell: a value whose parsed form changed also changed its service definition, so this deploy recreated that service's container. Read the deploy output above -- Recreated, not Running. Rotate only a value whose container was recreated, together with whatever was provisioned from it. A value interpolated into an embedded configuration counts too: its service carries platform.secret-digest, so a changed value recreates it."
+            echo "::notice::that is not yet evidence any of them WAS altered -- detection is by presence, never by position, because testing position here would re-derive the parser's rules where nothing can exercise them. To tell: a value whose parsed form changed also changed its service definition, so this deploy recreated that service's container. Read the deploy output above -- Recreated, not Running. Rotate only a value whose container was recreated, together with whatever was provisioned from it. One exception: a value interpolated into an embedded configuration is digested into platform.secret-digest as the secret reads, not as rendered, so a change in rendering alone recreates nothing and this test cannot see it."
           else
             echo "::notice::no rendered value carries a character the rendering this replaces could alter"
           fi

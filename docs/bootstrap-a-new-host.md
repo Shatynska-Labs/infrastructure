@@ -1092,11 +1092,16 @@ The Hetzner rows come in pairs, one per stack, because a Hetzner token reaches e
 | `APP_CLIENT_ID` / `APP_PRIVATE_KEY` | **Repo** secrets | 3 | The GitHub App (§3.2) — client id from its settings page, private key downloaded once at creation | The weekly hook-update pull request stops being opened, and **nothing says so**: the workflow's heartbeat check reports that the *run* happened, not that a pull request came out of it, so a run that fails at the minting step still looks like a job that had nothing to do. Hook revisions then quietly stop being updated. The key does not expire; the App being uninstalled or its key revoked is what breaks it |
 | `<APP>_DEPLOY_SSH_KEY`, `DEPLOY_HOST`, app secrets | App repo Env secrets | 8 | Stage 8 | That application's deploys. **One set per deploy target** — a different key and a different host in each, like the per-stack rows above |
 
-**Rotating any platform secret is: replace it in that stack's Environment, then deploy.** The deploy applies it — including `PLATFORM_GRAFANA_ADMIN_PASSWORD`, which Grafana's start wrapper sets on every start, and the two Alertmanager URLs, which a digest label makes the deploy replace Alertmanager for (*A Shipped Configuration Change Is Visible to the Container Runtime*, `openspec/specs/iac-platform-deploy-pipeline/spec.md`). With nothing to merge, run the deploy by hand:
+**Rotating `PLATFORM_GRAFANA_ADMIN_PASSWORD`, `PLATFORM_SLACK_WEBHOOK_URL` or `PLATFORM_DEADMANSWITCH_URL` is: replace it in that stack's Environment, then deploy.** The deploy applies it: Grafana's start wrapper sets the admin password on every start, and a digest label makes the deploy replace Alertmanager when either URL changes (*A Shipped Configuration Change Is Visible to the Container Runtime*, `openspec/specs/iac-platform-deploy-pipeline/spec.md`).
+
+**This is not true of every secret in the table.** `PLATFORM_POSTGRES_USER`/`_PASSWORD` are used by Postgres only when its data directory is first created, and `PLATFORM_POSTGRES_EXPORTER_PASSWORD` is the password of a role typed into that Postgres by hand; for these, a new value and a green deploy leave the old credential working until the role's password is changed in Postgres itself. `PLATFORM_DEPLOY_SSH_KEY`'s public half lives on the host, not in the deploy.
+
+With nothing to merge, run the deploy by hand:
 
 ```sh
 gh workflow run platform-deploy.yml -f stack=<stack>     # e.g. main-staging
-gh run watch "$(gh run list --workflow platform-deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run list --workflow platform-deploy.yml --event workflow_dispatch --limit 1   # repeat until the newest run's age is seconds, not the previous run
+gh run watch <run-id>                                     # the id from the line above
 ```
 
 **Verify**: the run's deploy log shows the rotated service `Recreated` (`grafana` for the dashboard password, `alertmanager` for either URL) and the rest `Running`. For the dashboard password, log in from your workstation over the tailnet with the new value, and confirm the old one is refused. A Grafana password must be at least four characters; a shorter one stops Grafana starting and fails the deploy.
