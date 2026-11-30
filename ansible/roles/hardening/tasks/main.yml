@@ -34,6 +34,22 @@
       for the environment this run targets (see this role's
       defaults/main.yml and README).
 
+# Still before anything changes the host. The reconcile below compares UFW's
+# stored sources with this list as strings, and UFW stores the network an entry
+# denotes -- so `176.104.184.7/24` would be added, then not recognised, then
+# deleted before `Enable UFW`, cutting a bootstrap converge off. Refuse it here.
+- name: Fail loudly if an SSH source CIDR is not a network in canonical form
+  vars:
+    hardening_noncanonical_ssh_cidrs: "{{ hardening_ssh_allowed_cidrs | hardening_noncanonical_networks }}"
+  ansible.builtin.assert:
+    that:
+      - hardening_noncanonical_ssh_cidrs | length == 0
+    fail_msg: >-
+      hardening_ssh_allowed_cidrs holds entries that are not a network in
+      canonical form: {{ hardening_noncanonical_ssh_cidrs | join(', ') }}.
+      Write each as UFW stores it -- host bits clear, IPv6 compressed (for
+      example 176.104.184.0/24, not 176.104.184.7/24).
+
 # `update_cache` stays; what is added is a bound on how stale an index may be
 # before this re-fetches it. The first apt task of a converge still fetches --
 # a container or a host with no record of a fetch reads as the epoch, which is
@@ -86,9 +102,10 @@
   loop: "{{ hardening_web_allowed_cidrs }}"
 
 
-# Additive to the public-interface SSH rule above, not a replacement for
-# it -- see connect-platform-deploy-via-tailscale's design.md for why
-# this is needed (UFW's default-deny-incoming policy applies to the
+# Unconditional, and independent of hardening_ssh_allowed_cidrs: the tailnet
+# is how every caller reaches the host, and with public SSH closed the list
+# above is empty. See connect-platform-deploy-via-tailscale's design.md for
+# why it is needed (UFW's default-deny-incoming policy applies to the
 # tailscale0 interface too, not just the public one) and why it's safe
 # (100.64.0.0/10 is the tailnet's CGNAT range, not publicly routable;
 # only authenticated tailnet peers can present it as a source).
@@ -110,6 +127,43 @@
     port: "3000"
     proto: tcp
     src: "100.64.0.0/10"
+
+# Reconcile: the tasks above only add, so emptying hardening_ssh_allowed_cidrs
+# would otherwise leave an old public rule in place forever, and a bootstrap's
+# run-time range would outlive the next converge that omits it. Scope is port
+# 22 only -- every allow/limit rule admitting 22/tcp, whether it names a
+# source (none reads as Anywhere, never listed), a protocol, or the ssh/OpenSSH
+# profile. Runs after the tailnet rule is added and before UFW is enabled, so a
+# converge over the tailnet never loses its own rule. `ufw show added` lists
+# rules as the commands that created them, so `ufw delete <rule>` removes both
+# the IPv4 and IPv6 halves of one.
+- name: Read UFW's added rules
+  ansible.builtin.command: ufw show added
+  register: hardening_ufw_added
+  changed_when: false
+  check_mode: false
+
+- name: Remove UFW rules admitting SSH from a source that is not configured
+  vars:
+    # Block scalars, so YAML leaves the backslash for Jinja. Patterns avoid
+    # `\b`, which this Jinja/regex pairing did not honour.
+    hardening_ssh_rule_source: >-
+      {{ item | regex_replace('^.* from ([^ ]+) .*$', '\1')
+         if ' from ' in item else 'Anywhere' }}
+    hardening_ssh_rule_admits_ssh: >-
+      {{ (item is search(' port 22( |$)') and ' proto udp' not in item)
+         or item is search(' 22(/tcp)?$')
+         or item is search(' (OpenSSH|ssh)$') }}
+    hardening_ssh_kept_sources: "{{ hardening_ssh_allowed_cidrs + ['100.64.0.0/10'] }}"
+  ansible.builtin.command: "ufw delete {{ item | regex_replace('^ufw ', '') }}"
+  loop: "{{ hardening_ufw_added.stdout_lines }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - item is match('^ufw (allow|limit) ')
+    - hardening_ssh_rule_admits_ssh | bool
+    - hardening_ssh_rule_source not in hardening_ssh_kept_sources
+  changed_when: true
 
 - name: Enable UFW
   community.general.ufw:
@@ -141,3 +195,73 @@
     name: fail2ban
     enabled: true
     state: started
+
+# sshd's authentication settings, per iac-host-configuration's "The SSH
+# Daemon's Authentication Settings Are Managed Explicitly". Present on any host
+# reached over SSH; in a Molecule container this is what provides sshd. After
+# the UFW install, so the required-input refusals above still precede every
+# change to the host and the UFW install stays the first bounded fetch.
+- name: Ensure the SSH server is installed
+  ansible.builtin.apt:
+    name: openssh-server
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ hardening_apt_cache_valid_time }}"
+
+# sshd -t refuses to run without its privilege-separation directory, which
+# only a running sshd creates (systemd's RuntimeDirectory, on a tmpfs). Present
+# on any host reached over SSH; absent in a container whose sshd has not run.
+- name: Ensure sshd's privilege-separation directory exists
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Validated by sshd itself before it replaces anything, so a file sshd rejects
+# is never installed and the running daemon is left as it was.
+- name: Install the managed sshd drop-in
+  ansible.builtin.template:
+    src: sshd-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
+
+# Now, not at the end of the play: `sshd -T` below reads files, not the
+# running daemon, and a reload left pending when a later task fails is never
+# re-notified -- the drop-in reads as unchanged on the next run.
+- name: Reload sshd before its effective configuration is read
+  ansible.builtin.meta: flush_handlers
+
+# The effective configuration, not the file: a drop-in sshd never reads (no
+# Include, or an earlier file setting the same keyword) would otherwise pass
+# while changing nothing. Skipped in check mode, where the drop-in may not have
+# been written yet. sshd prints prohibit-password as without-password.
+- name: Read sshd's effective configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: hardening_sshd_effective
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Assert sshd's effective authentication settings
+  ansible.builtin.assert:
+    that:
+      - hardening_sshd_effective.stdout is search('(?m)^' ~ item.key ~ ' ' ~ item.value ~ '$')
+    fail_msg: >-
+      sshd's effective configuration does not carry '{{ item.key }}
+      {{ item.value }}' although /etc/ssh/sshd_config.d/00-hardening.conf sets
+      it. Something sshd reads earlier sets {{ item.key }} -- a line in
+      /etc/ssh/sshd_config above its Include, or a drop-in sorting before
+      00-hardening.conf -- or sshd_config has no Include at all.
+    quiet: true
+  loop:
+    - { key: passwordauthentication, value: "no" }
+    - { key: kbdinteractiveauthentication, value: "no" }
+    - { key: permitemptypasswords, value: "no" }
+    - { key: permitrootlogin, value: without-password }
+  when: not ansible_check_mode

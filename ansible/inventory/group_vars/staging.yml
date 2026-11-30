@@ -24,10 +24,15 @@ ansible_user: root
 # these two are hand-kept in sync rather than generated from Terraform, and
 # why that matters.
 #
-# The SSH range is the same operator ISP range production allows: the cloud
-# firewall is no wider for staging than for production.
-hardening_ssh_allowed_cidrs:
-  - "176.104.184.0/24"
+# hardening_ssh_allowed_cidrs is EMPTY and stays empty here, also while a host
+# is bootstrapped: public SSH is closed (iac-host-configuration's "Public SSH Is
+# Closed Outside a Host's Bootstrap") and the host is reached over the tailnet,
+# which the role admits independently. A bootstrap widens the stack's
+# terraform.tfvars by pull request and passes the same range to that one
+# workstation converge with -e, never through this environment-wide file --
+# widening it would open UFW on every host in the environment. So the two lists
+# mirror each other outside a bootstrap window, and differ, safely, within one.
+hardening_ssh_allowed_cidrs: []
 
 # OPEN, mirroring web_allowed_cidrs = ["0.0.0.0/0"] in staging's
 # terraform.tfvars, which opens 80 and 443 to the internet as production's
