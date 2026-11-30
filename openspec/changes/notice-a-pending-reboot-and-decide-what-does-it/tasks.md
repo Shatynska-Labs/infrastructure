@@ -1,0 +1,57 @@
+# Tasks
+
+Tests are derived in two passes (design D5). The first, before group 1, covers the three `iac-host-configuration` requirements. The second, before group 5, covers *A Pending Host Reboot Is Alerted On*. Groups 1–4 ship as PR 1, and group 5 as PR 2.
+
+## 1. Host-units metrics directory (PR 1)
+
+- [ ] 1.1 Add role `ansible/roles/host_metrics` creating `/var/lib/host-metrics` (root, `0755`), with a README stating the writer contract (atomic write, `0644`, consistent or absent `# HELP`/`# TYPE`) and citing *Host Units Write Metrics Into One Shared Directory on the Root Disk* in `openspec/specs/iac-host-configuration/spec.md`. Add a Molecule `default` scenario asserting owner, mode and presence. Verify with `ansible/scripts/run-molecule test -s default` showing `verify: Executed: Successful`.
+- [ ] 1.2 Add `host_metrics` to `ansible/playbooks/host-baseline.yml` before `hardening`, with a comment giving the reason. Verify with the `.github/tests` ordering assertion and `ansible-playbook --syntax-check`.
+
+## 2. Reboot policy in `hardening` (PR 1)
+
+- [ ] 2.1 Assert `hardening_automatic_reboot` (boolean) and, when true, `hardening_automatic_reboot_time` (`HH:MM`) in the role's first-task position, before anything changes. Declare both inputs in every existing `hardening` scenario (`default`, `absent-ssh-cidrs`), so that their refusals still reach the input each one is about. Add a Molecule scenario with no policy declared, expecting the refusal naming the input and an unchanged host. Verify each scenario's `verify` ran.
+- [ ] 2.2 Ensure `unattended-upgrades` is installed and enabled (`20auto-upgrades`), within `hardening_apt_cache_valid_time`'s bound. Write `/etc/apt/apt.conf.d/52unattended-upgrades-local` per design D1, with `Automatic-Reboot` explicit in both branches. Extend `molecule/default` to converge with automatic reboot at a stated time and assert the file's content. Add a scenario with `false` asserting `Automatic-Reboot "false"` and no reboot time. Verify each scenario's `verify` ran.
+- [ ] 2.3 Declare the policy in `ansible/inventory/group_vars/staging.yml` (`true`, `"03:00"`, with a comment citing design D4's 30-hour threshold) and `production.yml` (`false`, with a comment pointing to `docs/runbook-reboot.md`). Verify with `.github/tests` reading both files.
+- [ ] 2.4 Update `ansible/roles/hardening/README.md` (variables table, an unattended upgrades section). Verify with the docs prose tests in `.github/tests`.
+
+## 3. Pending-reboot writer in `hardening` (PR 1)
+
+- [ ] 3.1 Install `/usr/local/bin/host-reboot-required-metric`, `host-reboot-required-metric.service` (oneshot, `After=time-sync.target`, `WantedBy=multi-user.target`) and `.path` (`PathChanged=/run/reboot-required`), enabled. Boot and path activations run the script with no argument, and it always replaces the file. Every converge runs it with `--converge` and reports `changed` only when it replaced the file (design D3: content differs, or the file predates boot). Every `hardening` scenario's converge runs `host_metrics` before `hardening`, so the directory exists as on a real host. Verify with `ansible/scripts/run-molecule test -s default`, idempotence included.
+- [ ] 3.2 Molecule `verify`:
+  - with no marker, the file reads `host_reboot_required 0`;
+  - after creating `/run/reboot-required`, the file reads `1` with a first-seen timestamp, with no converge in between;
+  - after rewriting the marker, the timestamp is unchanged;
+  - after overwriting the file with `0` while the marker is present, a `--converge` run reads `1` again and reports changed;
+  - with a correct file whose modification time is set before boot (`touch -d`), a `--converge` run rewrites it and reports changed, and a second run reports unchanged;
+  - starting the service with the file already correct still advances its modification time;
+  - the file is mode `0644`, and no non-`.prom` temporary file remains.
+
+  Add a scenario whose `prepare` creates the marker before the first converge and asserts `1` afterwards. Verify that each `verify` ran.
+- [ ] 3.3 Write `docs/runbook-reboot.md` per design D6: commands, a verification step, staging's window, and what a staging alert means. Verify that the commands match the hosts' SSH aliases and key paths used in `docs/runbook-rebuild.md`.
+
+## 4. Verify and ship PR 1
+
+- [ ] 4.1 Run `openspec validate --all --strict`, `python3 -m unittest discover --start-directory .github/tests`, and `pre-commit run --all-files` with the Galaxy role installed in this tree. Run Molecule for `host_metrics` and every `hardening` scenario individually. Record the outcomes here. The suite holds no platform-half tests yet (D5).
+- [ ] 4.2 Run the `build` review over the committed diff of groups 1–3, then open PR 1 and let CI run. The operator merges it and approves production's converge.
+- [ ] 4.3 The operator confirms both converges. On each host, `cat /var/lib/host-metrics/reboot-required.prom` shows the metric, and `52unattended-upgrades-local` carries that environment's policy.
+
+## 5. Platform collection and alerts (PR 2)
+
+- [ ] 5.0 Merge the trunk into the branch, then dispatch the second test derivation for *A Pending Host Reboot Is Alerted On* against the committed plan (D5), and commit its tests before 5.1.
+- [ ] 5.1 Add `--collector.textfile.directory=/host/root/var/lib/host-metrics` to node-exporter in `platform/docker-compose.yml`. Widen `TextfileMetricsUnreadable`'s summary and description to cover both directories. Verify with `.github/tests` asserting the flag and that no mount or network was added.
+- [ ] 5.2 Add `HostRebootPending`, `HostRebootMetricAbsent` and `HostRebootMetricNotWrittenSinceBoot` per design D4, citing *A Pending Host Reboot Is Alerted On* in `openspec/specs/iac-platform-services/spec.md`. Verify with `.github/tests` asserting each rule's name, expression and `for:`, and that the runbook path is named. Run `promtool check rules` on the extracted rules if it is available locally; otherwise record it as not run.
+- [ ] 5.3 Verify (`openspec validate --all --strict`, `.github/tests`, `pre-commit run --all-files`), run the `build` review over PR 2's diff, and open PR 2. The operator merges it and confirms the platform deploy is healthy on both hosts.
+
+## 6. Confirm the effect
+
+- [ ] 6.1 On both hosts, Prometheus shows `host_reboot_required` and none of the three new alerts firing (or `HostRebootPending` firing, if a reboot is genuinely pending and older than 30 hours).
+- [ ] 6.2 On `main-staging`, as root:
+  - Stop the path unit, then write `/var/lib/host-metrics/reboot-required.prom` by hand (temp, `0644`, rename) with `host_reboot_required 1` and a first-seen time 31 hours ago. `HostRebootPending` reaches Slack naming the host and the runbook.
+  - `systemctl start host-reboot-required-metric.service` (always-write mode); it resolves.
+  - Then `touch -d` the file to a time before `node_boot_time_seconds`. `HostRebootMetricNotWrittenSinceBoot` fires after 15m. Start the service again; it resolves.
+  - Then delete the file. `HostRebootMetricAbsent` fires after 30m. Start the service and the path unit; it resolves.
+- [ ] 6.3 Staging's automatic path: the next time a real update leaves `/run/reboot-required` on `main-staging`, observe that it rebooted at 03:00 UTC (`journalctl --list-boots`, `uptime`) and that the metric returned to `0`. Also record whether it rebooted on a marker that existed before a run with nothing to upgrade (design D4). If no such update arrives within the confirmation period, the operator decides whether to provoke one (`touch /run/reboot-required` before the day's upgrade run) or waive this observation.
+
+## Workflow follow-up
+
+- Archive: bring the branch back to the freshly fetched trunk and delete `docs/backlog/notice-a-pending-reboot-and-decide-what-does-it.md`. Update `alert-on-a-scheduled-units-own-output` (the directory and its contract exist), `close-public-ssh-and-manage-sshd-explicitly` (the reboot-half pointer) and `hold-every-platform-deploy-for-the-length-of-a-window` (no automatic production reboot to design with). Then commit the record and open its own pull request.
