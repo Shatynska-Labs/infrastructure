@@ -1,11 +1,12 @@
 name: Terraform Apply
 
-# Runs on merge to main. Split into two jobs per stack in one run so the
-# approving reviewer sees the exact diff before approving, rather than approving
-# a not-yet-computed run. This is the workflow the Gated Production Apply
-# Applies the Reviewed Plan requirement governs; that requirement now governs
-# EVERY stack's apply, and its name reads narrower than its content --
-# docs/backlog/ `rename-the-requirements-that-read-narrower-than-they-are` is the rename, deliberately not taken here.
+# Runs on merge to main. Split into two jobs per stack in one run so that what
+# is applied is exactly the diff the run displayed, and a reviewer, where an
+# Environment requires one, approves that diff rather than a not-yet-computed
+# run. No Environment requires one today; the merge of the pull request that
+# showed the plan is the approval. This is the workflow the Each Stack's Apply
+# Runs Its Own Saved Plan requirement governs
+# (openspec/specs/iac-cicd-pipeline/spec.md).
 #
 # Path-filtered so a merge that cannot change infrastructure does not raise an
 # Environment approval request. An approval prompt that appears on merges with
@@ -704,7 +705,7 @@ jobs:
   # condition — so a row that failed for any reason, its own destroy-policy gate
   # included, never reached the upload and is absent here. That ordering is what
   # makes "an artifact exists" mean "every check in that plan job passed"; the
-  # Gated Production Apply Applies the Reviewed Plan requirement obliges it
+  # Each Stack's Apply Runs Its Own Saved Plan requirement obliges it
   # rather than leaving it to the order of a file.
   planned:
     name: planned
@@ -888,7 +889,7 @@ jobs:
       contents: read
     # A DIFFERENT group from the plan job's, per stack. See the comment on
     # that job: sharing one would let a later merge's queued plan cancel an
-    # apply awaiting its reviewer, silently.
+    # apply awaiting its Environment's protection rules, silently.
     concurrency:
       group: terraform-apply-${{ matrix.stack.name }}
       cancel-in-progress: false

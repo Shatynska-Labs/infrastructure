@@ -93,7 +93,7 @@ deploy_apps:
 # `applications/` the environment declares (platform_data_volume_host_subdirs,
 # created after group_vars' platform_data_volume_subdirs). `postgres` holds
 # basis-api's durable PostgreSQL data, admitted under the backup fallback of
-# *No Store on This Host Holds Data Requiring Backup*
+# *No Store on Any Host Holds Data Requiring Backup*
 # (openspec/specs/iac-safety-hardening/spec.md): a daily encrypted pg_dump and
 # continuous WAL archiving to Hetzner Object Storage outside hel1, with
 # restores rehearsed in Shatynska-Labs/basis's move-to-durable-data-storage

@@ -206,7 +206,7 @@ def axes_that_coincide(
 
 
 # --------------------------------------------------------------------------
-# iac-cicd-pipeline / Gated Production Apply Applies the Reviewed Plan
+# iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan
 #   -- scenario "A merge affecting one environment raises no other
 #      environment's approval", for the half of it that is a static read
 #

@@ -528,7 +528,7 @@ class TestTheTreeCarriesTheRenamedValues(unittest.TestCase):
     `terraform/stacks/main-production/`; MODIFIED requirement: Consistent
     Resource Labeling -- scenarios "Prod resources are labeled" and "Prod volume
     is labeled", whose THEN now name `environment = "production"` and
-    `tenant = "main"`; and `iac-data-volumes`' *Conditional Prod Volume
+    `tenant = "main"`; and `iac-data-volumes`' *Conditional Volume
     Creation*, whose scenarios name the `main` volume.
 
     DERIVED as to the stack directory names themselves: no scenario states that
@@ -625,7 +625,7 @@ class TestTheTreeCarriesTheRenamedValues(unittest.TestCase):
                 )
 
     def test_each_stacks_volume_is_named_on_the_rank_axis(self) -> None:
-        """SPECIFIED -- `iac-data-volumes`' *Conditional Prod Volume Creation*:
+        """SPECIFIED -- `iac-data-volumes`' *Conditional Volume Creation*:
         "**The volume's name SHALL NOT carry the role of the server it is
         attached to.**", and its scenarios, which name the `main` volume.
 

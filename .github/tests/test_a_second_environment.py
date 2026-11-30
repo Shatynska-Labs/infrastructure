@@ -939,10 +939,11 @@ class TestTheWriteCredentialRecordCoversEveryEnvironment(unittest.TestCase):
         edit naming it before its write token is treated as confined".
 
         A sentence naming an environment is an offence only if it generalises
-        over none. Prod's reviewer gate is prod's and stays stated as prod's
-        (the change's tasks.md 3.2 says so); a sentence saying the prohibition
-        holds for every environment and prod is additionally reviewed names
-        prod and passes.
+        over none. A property of one environment may be stated as that
+        environment's (generalising the change's tasks.md 3.2, which said this of
+        prod's reviewer gate); a sentence saying the
+        prohibition holds for every environment and one environment
+        additionally has some property names that environment and passes.
         """
         found = prohibition_sentences_in_agents(read_text(AGENTS_FILE))
         self.assertTrue(

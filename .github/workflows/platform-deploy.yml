@@ -300,9 +300,9 @@ jobs:
     # which is the same substitution apply.yml made.
     #
     # Whether this pauses for a human is a property of the Environment's
-    # protection rules and not of this workflow. One stack's Environment
-    # requires a reviewer and another's does not; nothing below distinguishes
-    # them.
+    # protection rules and not of this workflow. Whether a stack's Environment
+    # requires a reviewer is a repository setting; nothing below distinguishes
+    # one that does from one that does not.
     environment: ${{ matrix.stack.github_environment }}
     permissions:
       contents: read

@@ -64,8 +64,11 @@ compose:
 # into a group set nobody declared is how a converge reaches the wrong host
 # set. What it costs is that every window between a merge adding a label and
 # the apply that applies it is a window where a converge cannot resolve --
-# which is why the apply is approved before the converge, stated in that
-# change's design.md decision 10 for a weaker reason than this one.
+# which is why the apply was approved before the converge while an
+# Environment required a reviewer, stated in that change's design.md
+# decision 10 for a weaker reason than this one. With no reviewer the two
+# start together on a merge, so a converge that cannot resolve is re-run once
+# the apply is green.
 keyed_groups:
   - key: hcloud_labels.environment
     separator: ""

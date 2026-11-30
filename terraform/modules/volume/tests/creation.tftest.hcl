@@ -1,6 +1,6 @@
 # Tests for modules/volume's core creation behavior, derived from the
 # add-prod-data-volume change's delta specs:
-#   - specs/iac-data-volumes/spec.md, "Conditional Prod Volume Creation"
+#   - specs/iac-data-volumes/spec.md, "Conditional Volume Creation"
 #     (Scenario: Toggle enabled creates the volume)
 #   - specs/iac-data-volumes/spec.md, "Volume Attached to Prod Server at
 #     Creation" (Scenario: Volume is created already attached)

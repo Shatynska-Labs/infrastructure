@@ -104,7 +104,7 @@ STACKS = ROOT / "terraform" / "stacks"
 # The requirement the runbook derives its store classification from, cited as
 # this repository's convention requires -- by capability spec path plus the
 # requirement's own name, never by a change directory.
-STORE_REQUIREMENT = "No Store on This Host Holds Data Requiring Backup"
+STORE_REQUIREMENT = "No Store on Any Host Holds Data Requiring Backup"
 STORE_REQUIREMENT_PATH = "openspec/specs/iac-safety-hardening/spec.md"
 
 
@@ -1240,7 +1240,7 @@ class TestTheRunbookCitesTheRegisterRatherThanCopyingIt(unittest.TestCase):
 class TestWhatARebuildLosesIsStatedBeforeItIsLost(unittest.TestCase):
     """SPECIFIED. *"For the stores the rebuilt host held, the document SHALL
     state which contents come back and which do not, deriving that from* No
-    Store on This Host Holds Data Requiring Backup *... and SHALL name any store
+    Store on Any Host Holds Data Requiring Backup *... and SHALL name any store
     that requirement records as unmet -- a store whose loss a rebuild makes real
     is the one fact a rebuild's operator most needs before starting, and the one
     no green run will report."*"""
@@ -1556,7 +1556,7 @@ class TestTheOrderingDetectorsFire(unittest.TestCase):
         "`main-staging-alertmanager` pages for the whole window, roughly 2 hours. "
         "Prometheus's history and Grafana's UI state do not come back; on "
         "main-production, commerce-ops's own PostgreSQL is lost outright. See "
-        "*No Store on This Host Holds Data Requiring Backup* "
+        "*No Store on Any Host Holds Data Requiring Backup* "
         "(`openspec/specs/iac-safety-hardening/spec.md`).\n\n"
         "## 2. Destroy the server\n\n"
         "```hcl\nserver_enabled = false\n```\n\n"

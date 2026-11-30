@@ -11,7 +11,7 @@ The change modifies two requirements. *Platform Data Volume Is Mounted at a
 Fixed Host Path* (`openspec/specs/iac-host-configuration/spec.md`) gains the
 obligation that a superseded mount path is not left persisting across a reboot;
 that obligation is role BEHAVIOUR and is covered by two Molecule scenarios of
-`ansible/roles/platform_data_volume/`, not here. *No Store on This Host Holds
+`ansible/roles/platform_data_volume/`, not here. *No Store on Any Host Holds
 Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`)
 identifies two of its stores by path, and both move.
 
@@ -389,7 +389,7 @@ class TestEveryHostVolumeBindLiesUnderTheMountTheRoleEstablishes(unittest.TestCa
     disk and the container comes up healthy and empty.
 
     The two stores the change this module was written for moves are also two
-    rows of iac-safety-hardening's *No Store on This Host Holds Data Requiring
+    rows of iac-safety-hardening's *No Store on Any Host Holds Data Requiring
     Backup* table, which identifies them by path. There are three such rows
     now: move-the-shared-database-onto-the-data-volume put the shared
     PostgreSQL instance's store on the same volume, and the containment check

@@ -9,15 +9,17 @@
 
 # The GitHub Environment this stack's apply job attaches to. REQUIRED.
 #
-# `main-staging` requires NO reviewer, which is the point of it: an approved
-# staging deploy is as slow as prod and stops being used. That is a property
-# of the Environment's protection rules -- repository settings, which no file
-# here can verify -- and not of the workflow.
+# `main-staging` requires NO reviewer: an approved staging deploy would be
+# slow enough to stop being used. That is a property of the Environment's
+# protection rules -- repository settings, which no file here can verify --
+# and not of the workflow. It no longer distinguishes staging, since
+# `main-production` requires none either; what does is
+# `destroy_policy_gate: false` below.
 #
 # The apply job still declares this Environment, so the write token stays
-# confined to that job. Only the reviewer is dropped; the confinement is
-# independent of it. What bounds an unreviewed apply is that staging's Read &
-# Write token belongs to a Hetzner project holding staging alone.
+# confined to that job. The confinement is independent of any reviewer. What
+# bounds an unreviewed apply is that staging's Read & Write token belongs to a
+# Hetzner project holding staging alone.
 #
 # THIS STACK'S NAME, and no longer the environment's. `docs/naming-conventions.md`
 # calls for the stack here, and it took a re-creation to deliver: GitHub offers

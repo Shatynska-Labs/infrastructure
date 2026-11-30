@@ -524,11 +524,18 @@ OVERSWEPT_KEEPERS = {
     # citation. A needle that reddens on the right answer is worse than no
     # needle. The other four limbs are untouched and still carry the two shapes
     # round one of that change's review actually found.
+    #
+    # THE POSSESSIVE IN THE LOOKAHEAD was added by the change
+    # rename-the-requirements-that-read-narrower-than-they-are, for the same
+    # reason the trailing lookahead was: it named a requirement *Each Stack's
+    # Apply Runs Its Own Saved Plan*, whose Title Case citation carries
+    # "Stack's" followed by a capitalised word. "the Stack's protection rules"
+    # is still followed by a lowercase word, and is still caught.
     "the GitHub Environment": re.compile(
         r"`stack:"
         r"|\bgithub_stack\b"
         r"|\bGitHub Stacks?\b"
-        r"|(?<=[a-z,;] )Stacks?\b(?! [A-Z])"
+        r"|(?<=[a-z,;] )Stacks?\b(?!(?:'s)? [A-Z])"
     ),
     # (*) LIVE. The `environment` Terraform variable, and the label carrying
     # its value. `modules/server` builds `name = "${var.environment}-${var.name}"`,
@@ -636,8 +643,8 @@ def discovery_bodies(path: Path) -> list[str]:
 def resolution_bodies(path: Path) -> list[str]:
     """Every `run:` body of a workflow that resolves which stacks a change
     affects: names the stack root AND `terraform/modules`, per the path rule
-    both `Pull Request Plan Visibility` and `Gated Production Apply Applies the
-    Reviewed Plan` state."""
+    both `Pull Request Plan Visibility` and `Each Stack's Apply Runs Its
+    Own Saved Plan` state."""
     return [
         body
         for _, body in run_bodies(path)
@@ -1041,7 +1048,7 @@ class TestEachStackNamesAWorkspaceOfItsOwn(unittest.TestCase):
 
 # --------------------------------------------------------------------------
 # iac-cicd-pipeline / Pull Request Validation Checks, Pull Request Plan
-# Visibility, Gated Production Apply Applies the Reviewed Plan, Scheduled Drift
+# Visibility, Each Stack's Apply Runs Its Own Saved Plan, Scheduled Drift
 # Detection -- the discovery and resolution bodies
 # --------------------------------------------------------------------------
 
@@ -1097,8 +1104,8 @@ class TestDiscoveryIteratesTheStackRoot(unittest.TestCase):
     def test_the_two_changed_path_resolutions_name_the_stack_root_and_stay_identical(self) -> None:
         """SPECIFIED for the path rule -- Pull Request Plan Visibility: "a
         change under `terraform/modules/` affects every stack, and a change
-        under `terraform/stacks/<name>/` affects only that stack", which Gated
-        Production Apply Applies the Reviewed Plan restates for the merge.
+        under `terraform/stacks/<name>/` affects only that stack", which Each
+        Stack's Apply Runs Its Own Saved Plan restates for the merge.
         DERIVED for the identity -- that change's tasks.md 3.1a: a pull request
         and the merge of that pull request must resolve the same set.
 
@@ -1218,8 +1225,8 @@ class TestDiscoveryIteratesTheStackRoot(unittest.TestCase):
 
 
 class TestTheMatrixAndItsOutputsNameTheStack(unittest.TestCase):
-    """MODIFIED requirements: Pull Request Plan Visibility, Gated Production
-    Apply Applies the Reviewed Plan, Serialized Terraform Runs and Scheduled
+    """MODIFIED requirements: Pull Request Plan Visibility, Each Stack's
+    Apply Runs Its Own Saved Plan, Serialized Terraform Runs and Scheduled
     Drift Detection (iac-cicd-pipeline).
 
     DERIVED throughout, and stated as such: no scenario names a matrix key or a
@@ -1353,7 +1360,7 @@ class TestTheMatrixAndItsOutputsNameTheStack(unittest.TestCase):
 # --------------------------------------------------------------------------
 # The boundary: what this change deliberately does NOT rename
 #
-# iac-cicd-pipeline / Gated Production Apply Applies the Reviewed Plan and
+# iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan and
 # Credential Scoping by Privilege; iac-safety-hardening / Consistent Resource
 # Labeling; and, for `target_environment`, iac-host-configuration's
 # "Host Configuration Names the Environment It Targets", which this change
@@ -1362,7 +1369,7 @@ class TestTheMatrixAndItsOutputsNameTheStack(unittest.TestCase):
 
 
 class TestTheEnvironmentAxisIsNotRenamedWithTheUnit(unittest.TestCase):
-    """MODIFIED requirements: Gated Production Apply Applies the Reviewed Plan
+    """MODIFIED requirements: Each Stack's Apply Runs Its Own Saved Plan
     and Credential Scoping by Privilege (iac-cicd-pipeline), and Consistent
     Resource Labeling (iac-safety-hardening).
 
@@ -1456,7 +1463,7 @@ class TestTheEnvironmentAxisIsNotRenamedWithTheUnit(unittest.TestCase):
     def test_every_gated_job_still_attaches_to_the_github_environment_its_stack_declares(
         self,
     ) -> None:
-        """SPECIFIED -- Gated Production Apply Applies the Reviewed Plan:
+        """SPECIFIED -- Each Stack's Apply Runs Its Own Saved Plan:
         "Every stack's apply job SHALL declare an `environment:`", and
         Credential Scoping by Privilege: "No job that runs `terraform plan`
         SHALL declare an `environment:`".

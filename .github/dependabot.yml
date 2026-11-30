@@ -57,7 +57,7 @@ updates:
       # production deploys; grouping the six monitoring images makes a routine
       # week three pull requests at most. Traefik terminates TLS for every
       # public hostname and postgres is the one stateful service, so each
-      # reaches the deploy approver as its own diff.
+      # reaches whoever merges it as its own diff.
       #
       # Patterns are DEPENDENCY names, which are neither the Compose service
       # key nor the image reference as written here. Dependabot builds the
