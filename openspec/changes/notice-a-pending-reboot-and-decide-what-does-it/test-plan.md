@@ -264,3 +264,8 @@ After this pass, full suite: 1937 tests (40 new), 6 failures, every one this mod
 - `test_the_unreadable_rule_describes_both_directories`: the annotations do not name `/var/lib/host-metrics`. They already name the application directories, so that half is not reported.
 
 `test_the_procedure_the_alert_names_exists` passes at authoring because PR 1 committed the runbook. Its discriminator, `test_an_absent_runbook_is_reported`, shows that it fails on a tree without it. All 33 discriminators pass, and each of the six red checks has at least one discriminator that fails it on fixture material.
+
+## Amended after derivation
+
+- 2026-11-30, during `build`, by operator decision: the delta scenario *A reboot pending too long raises an alert* read "naming the host". It now reads "through that host's own stack's alert channel, which identifies the host". No label available to the rule carries the host's name (design.md D4). Correspondingly, `pending_rule_offences` no longer requires a label template in `HostRebootPending`'s annotations, and its discriminator `test_annotations_naming_no_host_are_reported`, which tested only that check, is removed. No other assertion changed.
+

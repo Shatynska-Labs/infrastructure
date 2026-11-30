@@ -119,7 +119,6 @@ FOREIGN_FILE_LABELS = (
 
 _DURATION_PART = re.compile(r"(\d+)(ms|[smhdwy])")
 _DURATION_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
-_HOST_TEMPLATE = re.compile(r"\$(?:labels|externalLabels)\.\w+|\.(?:Labels|ExternalLabels)\.\w+")
 
 
 def read_required(path: Path) -> str:
@@ -330,8 +329,10 @@ def pending_rule_offences(path: Path) -> list[str]:
         if threshold != PENDING_THRESHOLD_SECONDS:
             offences.append(f"{PENDING}'s threshold is {age.group(2).strip()!r}, not 30 hours")
     annotations = _annotations(rule)
-    if not _HOST_TEMPLATE.search(annotations):
-        offences.append(f"{PENDING}'s annotations name no host label")
+    # No host-label check: the operator decided 2026-11-30 that, like every
+    # existing host alert, this one is identified by its stack's own alert
+    # channel, since no label carries the host's name (test-plan.md,
+    # Derivation 2, "Amended after derivation").
     if RUNBOOK not in annotations:
         offences.append(f"{PENDING}'s annotations do not point to {RUNBOOK}")
     return offences
@@ -644,11 +645,6 @@ class TestThePendingRebootChecksDiscriminate(unittest.TestCase):
     def test_a_disjunction_is_reported(self) -> None:
         rules = self._rules_with(PENDING, expr=f"{REBOOT_METRIC} == 1 or (time() - {FIRST_SEEN_METRIC}) > 30 * 3600")
         self.assertNotEqual([], pending_rule_offences(self._compose(rules=rules)))
-
-    def test_annotations_naming_no_host_are_reported(self) -> None:
-        rules = self._rules_with(PENDING, annotations={"summary": "Reboot pending", "description": f"See {RUNBOOK}."})
-        offences = pending_rule_offences(self._compose(rules=rules))
-        self.assertTrue(any("host label" in o for o in offences), offences)
 
     def test_annotations_naming_no_runbook_are_reported(self) -> None:
         rules = self._rules_with(PENDING, annotations={"summary": "Reboot pending on {{ $labels.instance }}"})
