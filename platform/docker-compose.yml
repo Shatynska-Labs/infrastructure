@@ -370,7 +370,16 @@ services:
       # alertmanager_config alone, so editing the routing tree replaces this
       # container and nothing else. Regenerate it when that config changes; the
       # static check names the correct value.
-      platform.config-checksum: "99dd4919a402"
+      platform.config-checksum: "fedba2e0493d"
+      # The checksum above covers the config as committed; this covers the two
+      # secrets it interpolates (SLACK_WEBHOOK_URL, DEADMANSWITCH_URL), which no
+      # committed text moves when they are rotated. The deploy job digests them
+      # into .env (SHA-256 prefix, never the values) -- see the render step in
+      # .github/workflows/platform-deploy.yml and iac-platform-deploy-pipeline's
+      # "A Shipped Configuration Change Is Visible to the Container Runtime".
+      # So a rotation replaces this container, and only this one. Not in
+      # .env.example: it is derived, never set by hand.
+      platform.secret-digest: ${ALERTMANAGER_SECRET_DIGEST}
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
     configs:
@@ -390,6 +399,33 @@ services:
   grafana:
     image: grafana/grafana:13.3.1
     restart: unless-stopped
+    # On EVERY start, set the admin password to the delivered value, then hand
+    # over to the image's own entrypoint. Without this, Grafana keeps accepting
+    # the password its database was first created with, whatever a deploy
+    # delivers (measured on staging 2026-09-17). See iac-platform-services's
+    # "Metrics Dashboards Are Available".
+    #
+    # - $$ makes Compose write a literal $, so the CONTAINER's shell expands the
+    #   variable at run time. A single $, or interpolating the .env name here,
+    #   would put the password into this definition and `docker inspect`.
+    # - The value goes over stdin, never as an argument (printf is a builtin).
+    # - && means a failed reset starts no server: the healthcheck fails and the
+    #   deploy goes red instead of leaving the old password accepted.
+    # - Depends on the image keeping /run.sh as its entrypoint and the CLI
+    #   keeping --password-from-stdin; an image bump that drops either fails
+    #   the same loud way. The CLI rejects a password under four characters
+    #   ("doesn't meet the password policy criteria" in the container's log).
+    # - A password changed in Grafana's interface is overwritten on the next
+    #   start: the Environment secret is the only source of it.
+    # - Existing login sessions survive a rotation. After a leak, also force
+    #   logout of admin's sessions (docs/bootstrap-a-new-host.md Appendix A).
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        printf '%s\n' "$$GF_SECURITY_ADMIN_PASSWORD"
+        | grafana cli --homepath /usr/share/grafana admin reset-admin-password --password-from-stdin
+        && exec /run.sh
     labels:
       # apply-shipped-config-on-deploy -- see the prometheus service above for
       # why this exists and how the value is computed. This one covers all five
@@ -402,16 +438,11 @@ services:
       # Never left at its image default -- see iac-platform-services's
       # "The dashboard interface has no default credential" scenario.
       #
-      # READ ONLY WHEN GRAFANA'S DATABASE IS CREATED, which is the first boot
-      # against the bind mount below; Grafana's own defaults.ini says of
-      # admin_password "can be changed before first start of grafana, or in
-      # profile settings". So rotating this value recreates this container
-      # -- an environment: value IS part of the service definition, unlike an
-      # inline config's content -- with the new value in it, and leaves
-      # Grafana accepting the old one, green throughout. The host step that
-      # completes a rotation is in docs/bootstrap-a-new-host.md Appendix A;
-      # docs/backlog/ `make-a-rotated-grafana-password-reach-grafana` is
-      # the change that would remove it.
+      # Grafana itself reads this only when its database is created, which is
+      # the first boot against the bind mount below. The entrypoint above is
+      # what makes a rotation take effect: rotating this value recreates the
+      # container (an environment: value is part of the service definition),
+      # and on that start the wrapper sets the admin password to it.
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
       # The base URL Grafana builds its own links and redirects from, so it
       # must name the host, not whatever machine is viewing. Interpolates the
@@ -784,13 +815,11 @@ configs:
         # reaches it: the test alert must arrive in one channel rather than
         # both. Nothing automated can perform it.
         #
-        # AND A ROTATION OF EITHER DOES NOT REACH THIS CONTAINER ON A DEPLOY.
-        # The config-checksum label above is computed from this committed text,
-        # so a secret change moves the rendered config and moves neither the
-        # text nor the label, and `up -d --wait` leaves the container running
-        # on the old value -- reporting success. Editing this block is what
-        # applies a rotation, because it moves the checksum. See
-        # docs/backlog/ `make-a-rotated-secret-reach-its-inline-config`.
+        # A ROTATION OF EITHER REACHES THIS CONTAINER THROUGH THE SERVICE'S
+        # platform.secret-digest LABEL, not through the config-checksum: the
+        # checksum is computed from this committed text, which a rotation does
+        # not move. The deploy job digests both values into that label, so a
+        # changed value replaces the container.
         - name: deadmansswitch
           webhook_configs:
             - url: ${DEADMANSWITCH_URL}
