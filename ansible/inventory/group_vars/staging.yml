@@ -24,10 +24,15 @@ ansible_user: root
 # these two are hand-kept in sync rather than generated from Terraform, and
 # why that matters.
 #
-# The SSH range is the same operator ISP range production allows: the cloud
-# firewall is no wider for staging than for production.
-hardening_ssh_allowed_cidrs:
-  - "176.104.184.0/24"
+# hardening_ssh_allowed_cidrs is EMPTY and stays empty here, also while a host
+# is bootstrapped: public SSH is closed (iac-host-configuration's "Public SSH Is
+# Closed Outside a Host's Bootstrap") and the host is reached over the tailnet,
+# which the role admits independently. A bootstrap widens the stack's
+# terraform.tfvars by pull request and passes the same range to that one
+# workstation converge with -e, never through this environment-wide file --
+# widening it would open UFW on every host in the environment. So the two lists
+# mirror each other outside a bootstrap window, and differ, safely, within one.
+hardening_ssh_allowed_cidrs: []
 
 # OPEN, mirroring web_allowed_cidrs = ["0.0.0.0/0"] in staging's
 # terraform.tfvars, which opens 80 and 443 to the internet as production's
@@ -46,6 +51,18 @@ hardening_ssh_allowed_cidrs:
 # for every port UFW does gate.
 hardening_web_allowed_cidrs:
   - "0.0.0.0/0"
+
+# Reboot policy (hardening; openspec/specs/iac-host-configuration/spec.md,
+# "Unattended Security Updates Run Under a Declared Reboot Policy"). Staging
+# reboots ITSELF when an unattended update leaves a reboot pending, at this
+# time, host clock (UTC) -- which keeps the automatic path exercised where an
+# outage costs nothing. The platform's HostRebootPending fires after 30 hours
+# pending, a bound derived from THIS time: apt-daily-upgrade runs ~06:00 (+ up
+# to 60 min), so 03:00 the next morning is ~21 hours later. Moving the time
+# means re-deriving that threshold -- see the design.md of the change
+# notice-a-pending-reboot-and-decide-what-does-it, decision D4.
+hardening_automatic_reboot: true
+hardening_automatic_reboot_time: "03:00"
 
 # Operator identities allowed an unprivileged, interactive login on this
 # host (add-ops-account). Safe to commit -- these are public keys, not

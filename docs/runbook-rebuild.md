@@ -8,7 +8,9 @@ The commands are written for **`main-staging`**, because that is the stack the r
 
 **Three phases are the pipeline's — 3, 4 and 10. Every other phase you perform by hand**, and five of them are performed somewhere that is not this repository at all: 5 at the DNS provider, 6 at the tailnet, 12 at the heartbeat observer, 15 in the application's own repository, and 2 partly in your password manager. Read those five before starting: two need a credential that may have expired since it was last used, and one is performed in a repository this one has no authority over.
 
-**This covers the `server_enabled` toggle route**, which is phases 3 and 4. A host rebuilt by *replacing* the server instead enters at phase 5 and follows the rest unchanged — what differs is only the destroy and recreate pair, and what the volume does under it, which phase 3 states.
+**This covers the `server_enabled` toggle route**, which is phases 3 and 4. A host rebuilt by *replacing* the server instead enters at phase 5 and follows the rest unchanged — what differs is only the destroy and recreate pair, and what the volume does under it, which phase 3 states — **except that it owes the widening pull request phase 4 describes on its own**, merged before phase 7: that route has no phase-4 pull request to carry it.
+
+**A rebuild reopens public SSH for its own window and closes it again.** Public SSH is closed (`ssh_allowed_cidrs = []`), and a rebuilt host's first converge (phase 7) cannot travel over the tailnet it is about to join. So phase 4's pull request widens `ssh_allowed_cidrs` to your range, phase 7 passes the same range to the converge, and phase 8 ends with a pull request emptying it again. Recovery when the tailnet is unreachable is the rescue system, `docs/bootstrap-a-new-host.md` §6.3a.
 
 **Read the rehearsal record at the end before you start.** It says when this was last run, against which stack, and what it was wrong about — and a procedure whose last rehearsal is old is a procedure to read sceptically rather than to follow at speed.
 
@@ -18,9 +20,9 @@ The commands are written for **`main-staging`**, because that is the stack the r
 
 Do this before anything else. Everything below it is recoverable; the contents of this phase are not, and two of them are the kind of loss nobody discovers until weeks later.
 
-**No store on this host needs a restore, and that is a classification rather than a hope.** It is *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) that says so, store by store, and this document derives from it rather than restating its table — read it there if the host has gained a store since this was written. What follows is only the part a rebuild makes real.
+**No store on this host needs a restore, and that is a classification rather than a hope.** It is *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) that says so, store by store, and this document derives from it rather than restating its table — read it there if the host has gained a store since this was written. What follows is only the part a rebuild makes real.
 
-**On `main-production` the toggle route keeps the data volume, and one store on it does need a restore if the volume is ever lost.** Since `record-basis-api-durable-store`, production's volume is gated on `volume_enabled` alone and survives its server being disabled (*Conditional Prod Volume Creation*, `openspec/specs/iac-data-volumes/spec.md`), because it holds `basis-api`'s PostgreSQL store, admitted under the backup fallback of the requirement above. So on production's toggle route nothing on the volume comes back empty: the shared instance, Prometheus, Grafana and `basis-api`'s store are all still there. The losses below describe staging, and production only where the volume itself is lost — and then `basis-api`'s store is restored from Basis's own backups, in `Shatynska-Labs/basis`, before `basis-api` is deployed (phase 15).
+**On `main-production` the toggle route keeps the data volume, and one store on it does need a restore if the volume is ever lost.** Since `record-basis-api-durable-store`, production's volume is gated on `volume_enabled` alone and survives its server being disabled (*Conditional Volume Creation*, `openspec/specs/iac-data-volumes/spec.md`), because it holds `basis-api`'s PostgreSQL store, admitted under the backup fallback of the requirement above. So on production's toggle route nothing on the volume comes back empty: the shared instance, Prometheus, Grafana and `basis-api`'s store are all still there. The losses below describe staging, and production only where the volume itself is lost — and then `basis-api`'s store is restored from Basis's own backups, in `Shatynska-Labs/basis`, before `basis-api` is deployed (phase 15).
 
 **Two stores come back empty and nothing says so at the time.** Prometheus's time-series database is gone, so every metric older than the rebuild is gone with it — the dashboards render, they are simply empty to the left of today. Grafana's UI-created state is gone too: dashboards saved or edited through Grafana's own interface, its users, its preferences and its annotations. What comes back is what this repository provisions, which is the datasource and the committed dashboards. If there is a dashboard on that host somebody built by hand and wants, **export it now**; after the next phase it is not recoverable from anywhere.
 
@@ -124,19 +126,20 @@ server_enabled = false
 
 Merging applies immediately: `main-staging`'s GitHub Environment requires no reviewer, and its `pipeline.yml` sets `destroy_policy_gate: false`.
 
-**On `main-production` both of those are different.** Its Environment requires a reviewer, so the apply waits; and its destroy-policy gate applies, so **the pull request must carry the `destroy-override` label before it is merged** — the gate reads the labels of the merged pull request, and a label added afterwards does nothing for a run already going. Its server also carries `delete_protection` and `backups`, which must be considered before either is toggled.
+**On `main-production` one of those is different.** Its Environment requires no reviewer either, so merging applies immediately there too; but its destroy-policy gate applies, so **the pull request must carry the `destroy-override` label before it is merged** — the gate reads the labels of the merged pull request, and a label added afterwards does nothing for a run already going. Its server also carries `delete_protection` and `backups`, which must be considered before either is toggled.
 
 ## 4. Recreate the server
 
 **Credential:** this stack's read-only Hetzner token, held in `ansible/.envrc`, for reading the new address back. The write token that applies the change is confined to the stack's GitHub Environment, exactly as in phase 3.
 
-Open a second pull request setting the same value back to `true`:
+Open a second pull request setting the same value back to `true`, **and widening public SSH to your own range for phase 7** — written as UFW stores it, host bits clear:
 
 ```hcl
-server_enabled = true
+server_enabled    = true
+ssh_allowed_cidrs = ["<your range>"]
 ```
 
-Over phases 3 and 4 together the net change to `terraform.tfvars` is zero, which is how you can tell you have finished them correctly.
+Over phases 3 and 4 together the only net change to `terraform.tfvars` is that widened `ssh_allowed_cidrs`, and phase 8's closing pull request removes it — so over phases 3 to 8 the net change is zero, which is how you can tell you have finished them correctly.
 
 The apply creates a new server and a new volume. **Both have new identities**: a new public IPv4, and a new volume id — the on-host device path is derived from that id, which is why the mount is by-id and why nothing needs editing for it. Record both, reading the address the same way phase 1 did:
 
@@ -198,8 +201,11 @@ ansible-playbook playbooks/host-baseline.yml \
   -e target_environment=staging \
   --vault-id staging@prompt \
   --private-key ~/.ssh/shatynska-root \
-  -e tailscale_auth_key=<the key from phase 2>
+  -e tailscale_auth_key=<the key from phase 2> \
+  -e '{"hardening_ssh_allowed_cidrs": ["<your range>"]}'
 ```
+
+**The last line is not optional.** `group_vars/staging.yml` says `[]`, and `hardening` enables UFW before `tailscale` has joined the host, so without your range UFW admits SSH from the tailnet only — while the host is not yet on it. The run may survive on the connection it already holds; if it does not, the way back in is the rescue system. Use exactly the network phase 4 put in `ssh_allowed_cidrs`; the role refuses one with host bits set before it changes anything. The pipeline converge in phase 8 runs without it and removes that UFW rule.
 
 Do not add `--limit`: it filters the guard play's `localhost` out. A second run should report `changed=0`.
 
@@ -235,6 +241,8 @@ gh workflow run host-converge.yml --ref main -f stack=main-staging
 **Then read it, by phase 10's recipe** — `gh workflow run` prints no run id and returns before the run exists, so take the id of the run whose `createdAt` is after your dispatch and `gh run watch <id>`. A dispatch nobody reads is not a check. What you want is a green run; `changed=0` is the expected result and not a sign it did nothing, because this is the same play phase 7 has just run by hand.
 
 **`--ref main` is required, and the workflow enforces it.** Like phase 10's deploy, it refuses a dispatch from any ref but the default branch before it names an Environment, so a dispatch from an unmerged branch fails rather than converging a real host with unreviewed Ansible.
+
+**Then close public SSH.** Once that dispatch is green, open a pull request setting `ssh_allowed_cidrs = []` again, and merge it. Its apply removes the cloud firewall's SSH rule; the dispatch has already removed UFW's. Check that `ssh root@<the new public ipv4>` now times out with Tailscale disconnected, and that `ssh -i ~/.ssh/shatynska-root root@main-staging 'ufw status'` lists 22 from `100.64.0.0/10` only.
 
 The Environment secrets survive a rebuild and do not need re-entering, so there is no `gh secret set` here — phase 9 is where one is. If you are rebuilding a host whose keypair was also lost and you re-enter `ANSIBLE_SSH_PRIVATE_KEY`, note that `--env` takes the **GitHub Environment's** name, which is `main-staging` — the stack's name, not the Ansible group `staging` that the `--vault-id` and `group_vars` take. A mistyped value fails with a `404` rather than silently.
 
@@ -407,9 +415,9 @@ Performed against `main-staging` by the `server_enabled` toggle route, from the 
 
 **One thing the rehearsal confirmed rather than corrected**, recorded because its absence would read as an omission: the tailnet address moved even though the public one did not, and phase 9's three holders — the two Environment secrets and `~/.ssh/config` — were all owed. That step was already right, because code review had found the third holder missing before the rehearsal ran.
 
-**What the rehearsal found beyond the sequence, before anything was destroyed.** Three live defects, none of which any check in this repository could have reached, because all three lived in per-stack GitHub Environment secrets that no committed file can see: both hosts pinged one dead-man's-switch check, so production's liveness alarm was masked; both posted alerts through one webhook into one channel in the **staging** workspace, so production's alerts had never reached the Slack its operator watches; and a rotated secret does not reach its container on a deploy, which is why the first two survived being fixed until the config block was edited. The first two are fixed. The third is `docs/backlog/` `make-a-rotated-secret-reach-its-inline-config`.
+**What the rehearsal found beyond the sequence, before anything was destroyed.** Three live defects, none of which any check in this repository could have reached, because all three lived in per-stack GitHub Environment secrets that no committed file can see: both hosts pinged one dead-man's-switch check, so production's liveness alarm was masked; both posted alerts through one webhook into one channel in the **staging** workspace, so production's alerts had never reached the Slack its operator watches; and a rotated secret does not reach its container on a deploy, which is why the first two survived being fixed until the config block was edited. All three are fixed; the third by `make-a-rotated-secret-reach-the-running-service`.
 
-**What the duration does and does not say.** Fifty-seven minutes is one operator on one stack with this document in front of them. It is not the number for an unrehearsed rebuild, and it is not production's: production has a reviewer on both applies, a `destroy-override` label to apply before merging, delete protection to clear, and an application whose durable data no backup covers.
+**What the duration does and does not say.** Fifty-seven minutes is one operator on one stack with this document in front of them. It is not the number for an unrehearsed rebuild, and it is not production's: production has a `destroy-override` label to apply before merging, delete protection to clear, and an application whose durable data no backup covers.
 
 ### How this record is written
 

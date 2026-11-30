@@ -1,0 +1,42 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read every UFW rule
+      ansible.builtin.command: ufw show added
+      register: hardening_ufw_added
+      changed_when: false
+
+    - name: Get UFW status
+      ansible.builtin.command: ufw status
+      register: hardening_ufw_status
+      changed_when: false
+
+    - name: Assert the single address is admitted, in UFW's form, with UFW active
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' in hardening_ufw_status.stdout"
+          - "'ufw allow from 203.0.113.7 to any port 22 proto tcp' in hardening_ufw_added.stdout_lines"
+          - "'ufw allow from 100.64.0.0/10 to any port 22 proto tcp' in hardening_ufw_added.stdout_lines"
+        fail_msg: >-
+          After a converge with ["203.0.113.7/32"], UFW does not admit SSH from
+          203.0.113.7 and the tailnet with UFW active:
+          {{ hardening_ufw_added.stdout }} / {{ hardening_ufw_status.stdout }}
+
+    - name: Assert the range and the commented rule were removed
+      ansible.builtin.assert:
+        that:
+          - "'ufw allow 20:30/tcp' not in hardening_ufw_added.stdout_lines"
+          - "hardening_ufw_added.stdout is not search('legacy')"
+        fail_msg: >-
+          A stale rule admitting 22/tcp from Anywhere survived the reconcile:
+          {{ hardening_ufw_added.stdout }}
+
+    - name: Assert the source-port rule was left alone
+      ansible.builtin.assert:
+        that:
+          - "'ufw allow from 198.51.100.0/24 port 22' in hardening_ufw_added.stdout_lines"
+        fail_msg: >-
+          'ufw allow from 198.51.100.0/24 port 22' is gone. Its 22 is a source
+          port; it admits nothing to sshd and is outside the reconcile's scope.

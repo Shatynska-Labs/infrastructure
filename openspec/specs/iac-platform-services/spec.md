@@ -11,12 +11,12 @@ Services common to the whole server (reverse proxy, shared database, and — whe
 - **WHEN** a new application is deployed to the server
 - **THEN** it SHALL reuse the existing platform-managed reverse proxy rather than defining its own
 - **AND** for any **non-durable** data it keeps in a relational database on this host, it SHALL reuse the platform-managed database rather than defining a PostgreSQL container of its own
-- **AND** any other store it persists on this host is governed by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) rather than by this scenario
+- **AND** any other store it persists on this host is governed by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) rather than by this scenario
 
 ### Requirement: Single Shared PostgreSQL Instance, Per-Application Databases
-The platform stack SHALL run one shared PostgreSQL instance, and the data kept in it SHALL be limited to **non-durable application data**: technical or temporary records whose loss is tolerable to the application that wrote them, or data admitted under the staging rehearsal-data policy below, whose loss is tolerable to the operator. An application that keeps data of that class **in a relational database** on this host SHALL be given its own database within that shared instance rather than running a PostgreSQL container of its own. A non-relational store — a cache, a queue file, an upload directory — is not in scope for this requirement at all, and falls to *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) instead. An application whose data is **durable** — data whose loss would not be tolerable — SHALL NOT keep it in the shared instance under any circumstances. That is unconditional, and it is what makes this instance classifiable as needing no backup at all. Elsewhere on this host, durable data is governed by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which admits it only where the logical backup and rehearsed restore it requires are already in place. Absent those, durable application data belongs in an external managed service that owns its own backups, and that is the expected answer rather than the exception.
+The platform stack SHALL run one shared PostgreSQL instance, and the data kept in it SHALL be limited to **non-durable application data**: technical or temporary records whose loss is tolerable to the application that wrote them, or data admitted under the staging rehearsal-data policy below, whose loss is tolerable to the operator. An application that keeps data of that class **in a relational database** on this host SHALL be given its own database within that shared instance rather than running a PostgreSQL container of its own. A non-relational store — a cache, a queue file, an upload directory — is not in scope for this requirement at all, and falls to *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) instead. An application whose data is **durable** — data whose loss would not be tolerable — SHALL NOT keep it in the shared instance under any circumstances. That is unconditional, and it is what makes this instance classifiable as needing no backup at all. Elsewhere on this host, durable data is governed by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which admits it only where the logical backup and rehearsed restore it requires are already in place. Absent those, durable application data belongs in an external managed service that owns its own backups, and that is the expected answer rather than the exception.
 
-The instance exists so that several small services can share one PostgreSQL rather than each running theirs, and this scoping is what makes the absence of any backup of it a decision rather than an oversight. The corresponding obligation is recorded as *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which states what becomes owed if durable data ever does land here.
+The instance exists so that several small services can share one PostgreSQL rather than each running theirs, and this scoping is what makes the absence of any backup of it a decision rather than an oversight. The corresponding obligation is recorded as *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which states what becomes owed if durable data ever does land here.
 
 This requirement binds when an application actually keeps data on this host. An application that keeps none is not in scope for it and is not owed a database.
 
@@ -40,9 +40,9 @@ How a database and its role are provisioned inside the instance, and how its pas
 
 #### Scenario: An application needs durable storage
 - **WHEN** an application needs to store data whose loss would not be tolerable
-- **THEN** it SHALL use an external managed service that owns its own backups, unless the logical backup and rehearsed restore required by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are already in place
+- **THEN** it SHALL use an external managed service that owns its own backups, unless the logical backup and rehearsed restore required by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are already in place
 - **AND** it SHALL NOT keep that data in the shared PostgreSQL instance, under any circumstances, whether or not such a backup exists
-- **AND** it SHALL NOT keep that data in a PostgreSQL container of its own on this host either, unless the logical backup and rehearsed restore required by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are in place before it lands
+- **AND** it SHALL NOT keep that data in a PostgreSQL container of its own on this host either, unless the logical backup and rehearsed restore required by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are in place before it lands
 
 #### Scenario: An application's data divides into durable and non-durable parts
 - **WHEN** an application is given a database in the shared instance and some of its relational data is durable
@@ -188,6 +188,8 @@ The platform stack SHALL provide a dashboard interface over the collected metric
 
 Where the dashboard interface generates an absolute URL of its own — a redirect, a link embedded in a notification, or a link shared between operators — that URL SHALL address the host at the same private-tailnet address the interface is published on, not an address that resolves to whatever machine happens to open it.
 
+**The credential the dashboard interface accepts SHALL be the one the most recent deploy delivered**, whenever the interface is running, and not the one it was first created with. The interface's own stored state outlives its container, so delivering a new credential to the container is not by itself sufficient. A previous credential SHALL be rejected once a deploy delivering a new one has completed. Where the credential the deploy delivered cannot be made the accepted one, the interface SHALL NOT become ready, so that the deploy fails rather than reporting success with the previous credential still accepted. The delivered secret is therefore the only source of that credential: one changed through the interface itself is replaced on the interface's next start. Making the delivered credential the accepted one SHALL NOT place it in any process's arguments or in the service definition. Login sessions established before a rotation are not within this requirement.
+
 #### Scenario: An operator views current health
 - **WHEN** an operator on the tailnet opens the dashboard interface
 - **THEN** they SHALL be able to view host resource usage, per-container health, and per-application HTTP error rates
@@ -207,6 +209,18 @@ Where the dashboard interface generates an absolute URL of its own — a redirec
 #### Scenario: The configured base URL is not a literal that ignores where the interface is published
 - **WHEN** the shared platform stack's definition is read
 - **THEN** the dashboard interface's configured base URL SHALL be derived from the same value that determines the address it is published on, rather than being a literal address — including `localhost` — that is correct only on the host itself
+
+#### Scenario: A rotated dashboard credential replaces the previous one
+- **WHEN** the dashboard credential secret is changed and the stack is deployed, the interface's stored state having been created with the previous value
+- **THEN** once the deploy completes, the interface SHALL accept the new credential and SHALL reject the previous one
+
+#### Scenario: A first start accepts the delivered credential
+- **WHEN** the interface starts for the first time, with no stored state
+- **THEN** it SHALL accept the delivered credential and SHALL reject its default one
+
+#### Scenario: A credential that cannot be applied fails the deploy
+- **WHEN** the delivered credential cannot be made the one the interface accepts
+- **THEN** the interface SHALL NOT become healthy, so that the deploy's wait for health fails
 
 ### Requirement: Monitoring Data Has Bounded, Dedicated Storage
 Persistent monitoring data (metrics storage and dashboard state) SHALL be stored on the platform's dedicated data volume rather than the host's local disk, and SHALL be subject to an explicit, bounded retention configuration rather than unbounded growth.
@@ -237,7 +251,7 @@ This requirement covers a service's own startup readiness. It does NOT require a
 ### Requirement: Shared-Stack Service Images Are Pinned to an Exact Release
 Every service defined in the shared platform Compose stack SHALL declare its container image by an exact release — an immutable content digest, or the tag its publisher assigns to one release and does not repoint at a later one — and SHALL NOT declare it by a tag the publisher continues to repoint as new releases are published.
 
-The stack is deployed by re-running the deploy pipeline against whatever the tag resolves to at that moment, so a repointed tag makes the version actually running a function of when the last deploy happened rather than of what is committed. The pipeline's approver sees the exact diff before approving, and a version change that leaves no diff is a change that reaches production without passing that gate.
+The stack is deployed by re-running the deploy pipeline against whatever the tag resolves to at that moment, so a repointed tag makes the version actually running a function of when the last deploy happened rather than of what is committed. Whoever decides that a change reaches production — the merger of its pull request, and the Environment's reviewer where one is required — sees the exact diff before deciding, and a version change that leaves no diff is a change that reaches production without passing that decision.
 
 Which tags float is a property of the publisher, not of the tag's shape. Publishers here differ: most release `MAJOR.MINOR.PATCH`, so a two-component tag of theirs is a series that floats; PostgreSQL's release version has two components, so `postgres:16` floats while `postgres:16.15` is a release. No rule stated over the shape of a tag alone can therefore decide the question for every image, and this requirement SHALL NOT be restated as one that does.
 
@@ -262,8 +276,8 @@ This mirrors the pinning obligation `iac-cicd-pipeline` already places on the co
 
 #### Scenario: A version change is visible to the deploy approver
 - **WHEN** the version of a shared-stack service changes
-- **THEN** that change SHALL appear as a committed diff in the stack definition, so the approver of the gated deploy sees which version they are approving
-- **AND** this scenario states why the requirement above matters rather than imposing a new obligation: it is already discharged by `iac-platform-deploy-pipeline`'s "Reviewer Sees the Exact Diff Before Approving" requirement, and needs no separate mechanism
+- **THEN** that change SHALL appear as a committed diff in the stack definition, so whoever decides the change — at the merge, and at the deploy where its Environment requires a reviewer — sees which version they are deciding on
+- **AND** this scenario states why the requirement above matters rather than imposing a new obligation: it is already discharged by the pull request's committed diff at the merge, and, where an Environment requires a reviewer, by `iac-platform-deploy-pipeline`'s "Reviewer Sees the Exact Diff Before Approving" requirement, and needs no separate mechanism
 
 ### Requirement: An Expiring TLS Certificate Is Alerted On Before It Expires
 The platform stack SHALL alert when a TLS certificate the shared reverse proxy serves is approaching expiry, with enough lead time remaining to reissue it before any client is affected. The notification a recipient actually receives SHALL identify which certificate is affected, including when more than one is approaching expiry at the same time.
@@ -328,7 +342,7 @@ Whether an application actually consults the announcement is that application's 
 - **THEN** this requirement SHALL be read as unmet by that procedure
 
 ### Requirement: A Backed-Up Store's Backup Age Is Alerted On
-The platform stack SHALL collect, from each application's own metrics directory on the host's data volume, the age of that application's backups, and SHALL alert when a backup is overdue. This is what *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) relies on for a store admitted under its fallback: a backup that stops does so silently, and a restore rehearsed once does not recover data the backup never took.
+The platform stack SHALL collect, from each application's own metrics directory on the host's data volume, the age of that application's backups, and SHALL alert when a backup is overdue. This is what *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) relies on for a store admitted under its fallback: a backup that stops does so silently, and a restore rehearsed once does not recover data the backup never took.
 
 **Collection** SHALL be by node-exporter's textfile collector, reading `*.prom` files from every `/mnt/main/applications/<application>/metrics` directory through node-exporter's existing read-only mount of the host's root filesystem. No monitoring service SHALL be attached to a network an application joins for this purpose, consistent with *Monitoring Services Are Not Reachable From Application Containers*. An application writes its files into its own directory and never reaches a monitoring service.
 

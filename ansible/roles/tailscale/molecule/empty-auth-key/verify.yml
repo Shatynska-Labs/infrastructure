@@ -1,0 +1,145 @@
+---
+# Verifies the three outcomes converge.yml recorded -- key not supplied,
+# empty, and whitespace-only -- on a host that is not on the tailnet.
+#
+# Provenance of each assertion (full classification in the change
+# report-an-absent-tailscale-auth-key's test-plan.md):
+#
+#   host is not on the tailnet      DERIVED premise guard -- "on a run where
+#                                   the consuming step will execute". The
+#                                   NeedsLogin measurement is design.md's.
+#   each blank attempt failed       SPECIFIED -- "the run SHALL fail".
+#   each failed at an `assert`      SPECIFIED via "the same diagnostic as when
+#   action, not by a no_log task,    the input was not supplied at all", which
+#   the input and `-e` form         imports the not-supplied scenario's THEN:
+#                                   fail before the consuming step, not with a
+#                                   suppressed error, naming the input and how
+#                                   to supply it. The `assert` action and the
+#                                   `-e tailscale_auth_key` literal are DERIVED
+#                                   (tasks.md section 1; design.md Decision 3).
+#   empty and blank produce the     SPECIFIED -- "the SAME diagnostic as when
+#   same task and message as the    the input was not supplied at all". Same
+#   unsupplied attempt              failing task and identical message.
+#                                   Identity of the message is what "same"
+#                                   reads as here; the diagnostic interpolates
+#                                   nothing from the key (design.md
+#                                   Decision 3), so nothing legitimately
+#                                   varies between the three.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    tailscale_attempts:
+      - unsupplied
+      - empty
+      - blank
+  tasks:
+    - name: Read the instance's tailnet status
+      ansible.builtin.command:
+        argv: [tailscale, status, --json]
+      register: tailscale_verify_status
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the premise -- the instance is not on a tailnet, so the join would run
+      ansible.builtin.assert:
+        that:
+          - tailscale_verify_status.rc is defined
+          - >-
+            (tailscale_verify_status.stdout | default('') | length == 0)
+            or ((tailscale_verify_status.stdout | from_json).BackendState | default('')) != 'Running'
+        fail_msg: >-
+          The instance reports BackendState Running, so it is on a tailnet
+          and the role's join condition does not hold; this scenario then
+          observes nothing about a host that must join. Status output:
+          '{{ tailscale_verify_status.stdout | default('') }}'.
+        quiet: true
+
+    - name: Read the outcome each attempt recorded
+      ansible.builtin.slurp:
+        src: "/var/tmp/molecule-tailscale-{{ item }}-auth-key-outcome.json"
+      loop: "{{ tailscale_attempts }}"
+      register: tailscale_outcomes_raw
+
+    - name: Collect the recorded outcomes by attempt
+      ansible.builtin.set_fact:
+        tailscale_outcomes: >-
+          {{ tailscale_outcomes | default({})
+             | combine({item.item: (item.content | b64decode | from_json)}) }}
+      loop: "{{ tailscale_outcomes_raw.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Report the recorded outcomes
+      ansible.builtin.debug:
+        var: tailscale_outcomes
+
+    - name: Assert each attempt failed rather than converging without a usable key
+      ansible.builtin.assert:
+        that:
+          - tailscale_outcomes[item].outcome == "failed"
+        fail_msg: >-
+          The `{{ item }}` attempt converged on a host off the tailnet with
+          no usable tailscale_auth_key. The role gives an empty value no
+          meaning, so an empty or whitespace-only key is not supplied and the
+          run SHALL fail.
+        quiet: true
+      loop: "{{ tailscale_attempts }}"
+
+    - name: Assert each failure came from an explicit check, not from the join
+      ansible.builtin.assert:
+        that:
+          - "'assert' in tailscale_outcomes[item].failed_action"
+        fail_msg: >-
+          The `{{ item }}` attempt failed, but not at an explicit check -- the
+          failing task was '{{ tailscale_outcomes[item].failed_task_name }}'
+          (action '{{ tailscale_outcomes[item].failed_action }}'). A `command`
+          action is the join itself failing, or timing out waiting for a
+          login, which is what the check exists to precede.
+        quiet: true
+      loop: "{{ tailscale_attempts }}"
+
+    - name: Assert no failure was the suppressed result of a no_log task
+      ansible.builtin.assert:
+        that:
+          - tailscale_outcomes[item].failed_no_log in ["False", "None"]
+        fail_msg: >-
+          The `{{ item }}` attempt failed at a task whose no_log was
+          '{{ tailscale_outcomes[item].failed_no_log }}'
+          ('{{ tailscale_outcomes[item].failed_task_name }}'). A `no_log`
+          task reaches the operator only as `censored`, the error the
+          requirement replaces with a readable diagnostic. 'unrecorded' is a
+          defect in this scenario, not in the role.
+        quiet: true
+      loop: "{{ tailscale_attempts }}"
+
+    - name: Assert each diagnostic names the input and how to supply it
+      ansible.builtin.assert:
+        that:
+          - "'tailscale_auth_key' in tailscale_outcomes[item].failed_msg"
+          - "'-e tailscale_auth_key' in tailscale_outcomes[item].failed_msg"
+        fail_msg: >-
+          The `{{ item }}` attempt failed at a check whose message does not
+          both name tailscale_auth_key and say to pass it with
+          -e tailscale_auth_key: '{{ tailscale_outcomes[item].failed_msg }}'.
+        quiet: true
+      loop: "{{ tailscale_attempts }}"
+
+    - name: Assert a blank key gets the same diagnostic as an unsupplied one
+      ansible.builtin.assert:
+        that:
+          - tailscale_outcomes[item].failed_task_name == tailscale_outcomes['unsupplied'].failed_task_name
+          - tailscale_outcomes[item].failed_msg == tailscale_outcomes['unsupplied'].failed_msg
+        fail_msg: >-
+          The `{{ item }}` attempt failed at
+          '{{ tailscale_outcomes[item].failed_task_name }}' with
+          '{{ tailscale_outcomes[item].failed_msg }}', where the unsupplied
+          attempt failed at
+          '{{ tailscale_outcomes['unsupplied'].failed_task_name }}' with
+          '{{ tailscale_outcomes['unsupplied'].failed_msg }}'. An empty or
+          whitespace-only key SHALL fail with the same diagnostic as a key
+          not supplied at all.
+        quiet: true
+      loop:
+        - empty
+        - blank

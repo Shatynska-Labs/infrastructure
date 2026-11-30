@@ -111,7 +111,7 @@ This tolerance applies only to a credential being **absent**. It SHALL NOT be ex
 - **THEN** it SHALL be stored outside version control (Ansible Vault) and SHALL NOT appear in plaintext anywhere in the repository
 
 ### Requirement: Host Joins a Private Tailnet for Non-Operator SSH Access
-Ansible SHALL join the prod host to a private tailnet (Tailscale), and SHALL permit SSH (22) on that tailnet's interface in addition to — not instead of — the existing operator-CIDR-restricted SSH rule on the public interface. This exists so that a mechanism other than the operator's own network (e.g. the GitHub Actions deploy job in `iac-platform-deploy-pipeline`) can reach the host without widening SSH access on the public internet.
+Ansible SHALL join every host this repository configures to a private tailnet (Tailscale), and SHALL permit SSH (22) on that tailnet's interface in addition to — not instead of — the existing operator-CIDR-restricted SSH rule on the public interface. This exists so that a mechanism other than the operator's own network (e.g. the GitHub Actions deploy job in `iac-platform-deploy-pipeline`) can reach the host without widening SSH access on the public internet.
 
 This requirement does not change, and SHALL NOT be used to justify changing, the existing prohibition on `ssh_allowed_cidrs`/`hardening_ssh_allowed_cidrs` containing `0.0.0.0/0` — the tailnet is an additional, private access path, not a replacement for the public-interface restriction.
 
@@ -128,7 +128,7 @@ This requirement does not change, and SHALL NOT be used to justify changing, the
 - **THEN** it SHALL be stored outside version control (Ansible Vault or a run-time variable) and SHALL NOT appear in plaintext anywhere in the repository
 
 ### Requirement: Unprivileged Operator Accounts Support Interactive Host Inspection
-Unprivileged, interactive operator accounts on the prod host SHALL be enumerated in version control as a list of named entries, each carrying exactly one SSH public key. For each entry in that list, Ansible SHALL provision: a Unix account with a home directory and an interactive shell, no password-based login, membership of the `docker` group, and an `authorized_keys` entry carrying that entry's public key with neither a forced command nor the `restrict` option, so that the key can open an interactive session.
+Unprivileged, interactive operator accounts on each host this repository configures SHALL be enumerated in version control as a list of named entries, each carrying exactly one SSH public key. For each entry in that list, Ansible SHALL provision: a Unix account with a home directory and an interactive shell, no password-based login, membership of the `docker` group, and an `authorized_keys` entry carrying that entry's public key with neither a forced command nor the `restrict` option, so that the key can open an interactive session.
 
 Each such account SHALL have no `sudoers` entry of any kind. Ansible SHALL NOT grant it passwordless or password-protected `sudo`, narrow or otherwise.
 

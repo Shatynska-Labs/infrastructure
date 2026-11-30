@@ -34,6 +34,54 @@
       for the environment this run targets (see this role's
       defaults/main.yml and README).
 
+# SECOND, and still before any task that changes the host. The reboot policy
+# has no default either: an environment written from scratch would otherwise
+# take a policy nobody chose -- and on production an automatic reboot is a
+# scheduled outage of every application on the host. See
+# openspec/specs/iac-host-configuration/spec.md, "Unattended Security Updates
+# Run Under a Declared Reboot Policy".
+#
+# A task of its own rather than more limbs on the SSH assertion above, so that
+# each refusal names the one decision the operator has to make. The limbs are
+# evaluated in order and the first false one fails the task, so the time limb
+# is never reached with the flag undefined; and `and` short-circuits inside it,
+# so an absent time is reported by this message rather than by Jinja.
+- name: Fail loudly if the reboot policy was not declared
+  ansible.builtin.assert:
+    that:
+      - hardening_automatic_reboot is defined
+      - hardening_automatic_reboot is boolean
+      - >-
+        (not hardening_automatic_reboot)
+        or (hardening_automatic_reboot_time is defined
+            and hardening_automatic_reboot_time is string
+            and hardening_automatic_reboot_time is match('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+    fail_msg: >-
+      The reboot policy was not declared, or is malformed.
+      hardening_automatic_reboot must be a boolean -- whether this host reboots
+      itself when an unattended update leaves a reboot pending -- and when it
+      is true, hardening_automatic_reboot_time must be the time of day as
+      HH:MM (host clock, UTC). Neither has a default. Set them in
+      ansible/inventory/group_vars/<environment>.yml, the file for the
+      environment this run targets (see this role's README).
+
+# Still before anything changes the host. The reconcile below compares UFW's
+# stored sources with this list as strings, and UFW stores the network an entry
+# denotes -- so `176.104.184.7/24` would be added, then not recognised, then
+# deleted before `Enable UFW`, cutting a bootstrap converge off. Refuse it here.
+- name: Fail loudly if an SSH source CIDR is not a network in canonical form
+  vars:
+    hardening_noncanonical_ssh_cidrs: "{{ hardening_ssh_allowed_cidrs | hardening_noncanonical_networks }}"
+  ansible.builtin.assert:
+    that:
+      - hardening_noncanonical_ssh_cidrs | length == 0
+    fail_msg: >-
+      hardening_ssh_allowed_cidrs holds entries that are not a network in
+      canonical form: {{ hardening_noncanonical_ssh_cidrs | join(', ') }}.
+      Write each as UFW stores it -- host bits clear, IPv6 compressed (for
+      example 176.104.184.0/24, not 176.104.184.7/24).
+
+
 # `update_cache` stays; what is added is a bound on how stale an index may be
 # before this re-fetches it. The first apt task of a converge still fetches --
 # a container or a host with no record of a fetch reads as the epoch, which is
@@ -86,9 +134,10 @@
   loop: "{{ hardening_web_allowed_cidrs }}"
 
 
-# Additive to the public-interface SSH rule above, not a replacement for
-# it -- see connect-platform-deploy-via-tailscale's design.md for why
-# this is needed (UFW's default-deny-incoming policy applies to the
+# Unconditional, and independent of hardening_ssh_allowed_cidrs: the tailnet
+# is how every caller reaches the host, and with public SSH closed the list
+# above is empty. See connect-platform-deploy-via-tailscale's design.md for
+# why it is needed (UFW's default-deny-incoming policy applies to the
 # tailscale0 interface too, not just the public one) and why it's safe
 # (100.64.0.0/10 is the tailnet's CGNAT range, not publicly routable;
 # only authenticated tailnet peers can present it as a source).
@@ -110,6 +159,36 @@
     port: "3000"
     proto: tcp
     src: "100.64.0.0/10"
+
+# Reconcile: the tasks above only add, so emptying hardening_ssh_allowed_cidrs
+# would otherwise leave an old public rule in place forever, and a bootstrap's
+# run-time range would outlive the next converge that omits it. Scope is port
+# 22 only: every allow/limit rule admitting 22/tcp -- a destination port, range
+# or list covering it, the ssh service or the OpenSSH profile, with or without
+# a source (none reads as Anywhere, never configured), protocol or comment.
+# filter_plugins/networks.py parses each line and puts both sides in UFW's own
+# form, which drops a single address's /32. Runs after the tailnet rule is
+# added and before UFW is enabled, so a converge over the tailnet never loses
+# its own rule. `ufw show added` lists rules as the commands that created them,
+# so `ufw delete <rule>` removes both the IPv4 and IPv6 halves of one.
+- name: Read UFW's added rules
+  ansible.builtin.command: ufw show added
+  register: hardening_ufw_added
+  changed_when: false
+  check_mode: false
+
+- name: Remove UFW rules admitting SSH from a source that is not configured
+  vars:
+    hardening_ssh_rule_source: "{{ item | hardening_ufw_ssh_rule_source }}"
+    hardening_ssh_kept_sources: "{{ (hardening_ssh_allowed_cidrs + ['100.64.0.0/10']) | hardening_ufw_sources }}"
+  ansible.builtin.command: "ufw delete {{ item | regex_replace('^ufw ', '') }}"
+  loop: "{{ hardening_ufw_added.stdout_lines }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - hardening_ssh_rule_source | length > 0
+    - hardening_ssh_rule_source not in hardening_ssh_kept_sources
+  changed_when: true
 
 - name: Enable UFW
   community.general.ufw:
@@ -141,3 +220,220 @@
     name: fail2ban
     enabled: true
     state: started
+
+# sshd's authentication settings, per iac-host-configuration's "The SSH
+# Daemon's Authentication Settings Are Managed Explicitly". Present on any host
+# reached over SSH; in a Molecule container this is what provides sshd. After
+# the UFW install, so the required-input refusals above still precede every
+# change to the host and the UFW install stays the first bounded fetch.
+- name: Ensure the SSH server is installed
+  ansible.builtin.apt:
+    name: openssh-server
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ hardening_apt_cache_valid_time }}"
+
+# sshd -t refuses to run without its privilege-separation directory, which
+# only a running sshd creates (systemd's RuntimeDirectory, on a tmpfs). Present
+# on any host reached over SSH; absent in a container whose sshd has not run.
+- name: Ensure sshd's privilege-separation directory exists
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Validated by sshd itself before it replaces anything, so a file sshd rejects
+# is never installed and the running daemon is left as it was.
+- name: Install the managed sshd drop-in
+  ansible.builtin.template:
+    src: sshd-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
+
+# Now, not at the end of the play: `sshd -T` below reads files, not the
+# running daemon, and a reload left pending when a later task fails is never
+# re-notified -- the drop-in reads as unchanged on the next run.
+- name: Reload sshd before its effective configuration is read
+  ansible.builtin.meta: flush_handlers
+
+# The effective configuration, not the file: a drop-in sshd never reads (no
+# Include, or an earlier file setting the same keyword) would otherwise pass
+# while changing nothing. Skipped in check mode, where the drop-in may not have
+# been written yet.
+#
+# `permitrootlogin` IS PRINTED UNDER EITHER OF TWO NAMES FOR ONE VALUE, and
+# which one depends on the OpenSSH version, so both are accepted. OpenSSH 8.9
+# (Ubuntu 22.04, the Molecule image) prints `prohibit-password` as its older
+# alias `without-password`; OpenSSH 10.2 (Ubuntu resolute, both hosts) prints
+# `prohibit-password`. Expecting one spelling failed every converge on both
+# hosts while sshd was configured exactly as intended -- the scenario could not
+# see it, because its image prints the other one.
+- name: Read sshd's effective configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: hardening_sshd_effective
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Assert sshd's effective authentication settings
+  ansible.builtin.assert:
+    that:
+      - hardening_sshd_effective.stdout is search('(?m)^' ~ item.key ~ ' (' ~ item.value ~ ')$')
+    fail_msg: >-
+      sshd's effective configuration does not carry '{{ item.key }}
+      {{ item.value }}' although /etc/ssh/sshd_config.d/00-hardening.conf sets
+      it. Something sshd reads earlier sets {{ item.key }} -- a line in
+      /etc/ssh/sshd_config above its Include, or a drop-in sorting before
+      00-hardening.conf -- or sshd_config has no Include at all.
+    quiet: true
+  loop:
+    - { key: passwordauthentication, value: "no" }
+    - { key: kbdinteractiveauthentication, value: "no" }
+    - { key: permitemptypasswords, value: "no" }
+    - { key: permitrootlogin, value: prohibit-password|without-password }
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------------------
+# Unattended security updates, and what reboots the host. Owned here rather
+# than left to the image: openspec/specs/iac-host-configuration/spec.md,
+# "Unattended Security Updates Run Under a Declared Reboot Policy". The origins
+# unattended-upgrades takes stay the package's security-only default.
+# ---------------------------------------------------------------------------
+- name: Ensure unattended-upgrades is installed
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ hardening_apt_cache_valid_time }}"
+
+# The file the package's own debconf answer writes, so a host carrying it with
+# "0" is switched back on. What this does NOT neutralise, by decision (design
+# D1 of the change notice-a-pending-reboot-and-decide-what-does-it): a file
+# sorting after it that sets either switch to "0", or APT::Periodic::Enable
+# "0" -- Ubuntu's server image ships neither, and Molecule's container image
+# ships the latter, so in Molecule "enabled" is these two switches, not a run.
+- name: Enable unattended upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (hardening role).
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+# A local drop-in that sorts after the package's 50unattended-upgrades and
+# overrides it, rather than an edit of that file, which the package owns: an
+# edited conffile turns the next package upgrade into a prompt that blocks
+# unattended runs. Automatic-Reboot is written in BOTH branches, so the
+# committed value holds even if a future image changes the default.
+- name: Write the reboot policy
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52unattended-upgrades-local
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (hardening role): this environment's reboot policy,
+      // hardening_automatic_reboot in ansible/inventory/group_vars/.
+      {% if hardening_automatic_reboot %}
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ hardening_automatic_reboot_time }}";
+      // An operator session left open must not hold the window off forever.
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+      {% else %}
+      // This host never reboots itself; docs/runbook-reboot.md is what does.
+      Unattended-Upgrade::Automatic-Reboot "false";
+      {% endif %}
+
+# ---------------------------------------------------------------------------
+# The pending-reboot metric. Event-triggered -- at boot, and by a path unit
+# when the marker is created or rewritten -- so it is not a scheduled unit
+# under "Scheduled Host Units Report Their Own Liveness"; a writer that stops
+# is caught by the platform's HostRebootMetricAbsent and
+# HostRebootMetricNotWrittenSinceBoot instead. See
+# openspec/specs/iac-host-configuration/spec.md, "A Pending Reboot Is
+# Published as a Host Metric". Writes into /var/lib/host-metrics, which the
+# `host_metrics` role creates and host-baseline.yml runs before this one.
+# ---------------------------------------------------------------------------
+- name: Install the pending-reboot metric writer
+  ansible.builtin.copy:
+    src: host-reboot-required-metric
+    dest: /usr/local/bin/host-reboot-required-metric
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the pending-reboot metric service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/host-reboot-required-metric.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (hardening role).
+      [Unit]
+      Description=Publish whether a reboot is pending, for the platform's textfile collector
+      # time-sync, best-effort: a clock stepped forward after this boot write
+      # would make it look older than the boot. time-sync.target is passive and
+      # reached when timesyncd starts, not when the clock is synchronised, so
+      # this narrows that window rather than closing it; the next converge
+      # rewrites the file either way.
+      After=local-fs.target time-sync.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/host-reboot-required-metric
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Install the path unit that republishes when the marker changes
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/host-reboot-required-metric.path
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (hardening role).
+      [Unit]
+      Description=Republish the pending-reboot metric when /run/reboot-required changes
+
+      [Path]
+      PathChanged=/run/reboot-required
+      Unit=host-reboot-required-metric.service
+
+      [Install]
+      WantedBy=multi-user.target
+
+# Enabled for boot, not started here: the converge's own write below is what
+# runs it now, and starting a oneshot reports a change on every run. Reloaded
+# here rather than by a handler, for the reason image_prune's timer task gives.
+- name: Enable the pending-reboot metric service at boot
+  ansible.builtin.systemd:
+    name: host-reboot-required-metric.service
+    daemon_reload: true
+    enabled: true
+
+- name: Enable and start the pending-reboot path unit
+  ansible.builtin.systemd:
+    name: host-reboot-required-metric.path
+    enabled: true
+    state: started
+
+# Every converge, so a trigger the path unit missed or a boot write that did
+# not happen is corrected; "unchanged" when the file is already correct and
+# written since this boot, so the role stays idempotent. Run directly rather
+# than through systemctl so its verdict reaches changed_when.
+- name: Publish the pending-reboot metric
+  ansible.builtin.command:
+    argv: [/usr/local/bin/host-reboot-required-metric, --converge]
+  register: hardening_reboot_metric_converge
+  changed_when: hardening_reboot_metric_converge.stdout | trim == "replaced"

@@ -88,12 +88,19 @@ deploy_apps:
   - name: dro-psypra
     public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ/Q8qyJnLaxarw8AchwIQajZayH4kf7aCYbDCREaMF0 dro-psypra-deploy-main-production"
     probe_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8YwILerk80PgvlFkZhbZG3d+vu36TDcIrwfBCiBIco dro-psypra-probe-main-production"
+  # Private site for home.shatynska.com (repo Shatynska-Labs/home, image
+  # ghcr.io/shatynska-labs/home, private package). It has no database yet; its
+  # probe key is declared anyway, as `platform`'s is, and can only answer
+  # `absent`.
+  - name: home
+    public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ74kFmGGhd47tAKUAwCB/gypsUYFO1DkX7LDNyrjpMq home-deploy-main-production"
+    probe_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICNmIMPcLYgFvgpkkdUeYG0BOEyiBhbxamBIZKcUPyeA home-probe-main-production"
 
 # basis-api's own tree on the data volume, beneath the root-owned
 # `applications/` the environment declares (platform_data_volume_host_subdirs,
 # created after group_vars' platform_data_volume_subdirs). `postgres` holds
 # basis-api's durable PostgreSQL data, admitted under the backup fallback of
-# *No Store on This Host Holds Data Requiring Backup*
+# *No Store on Any Host Holds Data Requiring Backup*
 # (openspec/specs/iac-safety-hardening/spec.md): a daily encrypted pg_dump and
 # continuous WAL archiving to Hetzner Object Storage outside hel1, with
 # restores rehearsed in Shatynska-Labs/basis's move-to-durable-data-storage

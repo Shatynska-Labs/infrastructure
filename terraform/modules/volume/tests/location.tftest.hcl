@@ -14,7 +14,7 @@
 #     server enabled takes its location from that server, and one created
 #     without takes the declared value"; "Hetzner's client refuses a volume
 #     created with both".
-#   - *Conditional Prod Volume Creation* (same file), scenario "Disabling the
+#   - *Conditional Volume Creation* (same file), scenario "Disabling the
 #     server keeps the production volume".
 #
 # WHAT THIS FILE CANNOT REACH, stated so its green is not over-read: the

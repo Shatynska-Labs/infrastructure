@@ -1,0 +1,21 @@
+---
+# Arranges the directory in a WRONG state before the role first runs: present,
+# but owned by `nobody` and closed to every other account.
+#
+# DERIVED -- the requirement states what holds after a converge ("root-owned and
+# readable by every account"), not what the host held before it. This fixture
+# exists so that verify.yml discriminates: a role that only ensured the path is
+# a directory, without stating owner and mode, would pass a fresh instance and
+# fail here. A host where a previous hand-made attempt left the directory is the
+# realistic form of that state.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Pre-create the host-units metrics directory with the wrong owner and mode
+      ansible.builtin.file:
+        path: /var/lib/host-metrics
+        state: directory
+        owner: nobody
+        group: nogroup
+        mode: "0700"

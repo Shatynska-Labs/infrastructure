@@ -1,0 +1,72 @@
+---
+# Provenance of each assertion (full classification in the change
+# close-public-ssh-and-manage-sshd-explicitly's test-plan.md):
+#
+#   outcome == 'failed'               SPECIFIED -- "the converge SHALL fail ...
+#                                     rather than reporting success". Against
+#                                     the pre-change role it FAILS: that role
+#                                     never touches sshd and converges cleanly.
+#   message names the setting         SPECIFIED -- "naming the setting".
+#   the drop-in was installed         SPECIFIED -- the scenario's WHEN: "the
+#                                     managed drop-in is installed". Without it
+#                                     a failure could be the validation or the
+#                                     install itself, not the effective-value
+#                                     check. Found by content, not by name: the
+#                                     requirement names no file.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    outcome_path: /var/tmp/molecule-inert-sshd-drop-in-outcome.json
+  tasks:
+    - name: Read the outcome converge.yml recorded
+      ansible.builtin.slurp:
+        src: "{{ outcome_path }}"
+      register: hardening_inert_outcome_raw
+
+    - name: Report the recorded outcome
+      ansible.builtin.debug:
+        var: hardening_inert_outcome_raw.content | b64decode | from_json
+
+    - name: Assert the converge failed rather than reporting success
+      vars:
+        outcome: "{{ hardening_inert_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - outcome.outcome == "failed"
+        fail_msg: >-
+          The converge succeeded although sshd's effective configuration
+          carries passwordauthentication yes. The role SHALL read sshd's
+          effective configuration (`sshd -T`) after installing its drop-in and
+          fail when any of the four values differs; a drop-in sshd never reads
+          would otherwise pass while changing nothing.
+
+    - name: Assert the failure names the setting that is not in effect
+      vars:
+        outcome: "{{ hardening_inert_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication' in (outcome.failed_msg | lower)"
+        fail_msg: >-
+          The converge failed at '{{ outcome.failed_task_name }}' (action
+          '{{ outcome.failed_action }}') with '{{ outcome.failed_msg }}', which
+          does not name PasswordAuthentication -- the setting the fixture made
+          inert. The failure SHALL name the setting.
+
+    - name: Find the drop-ins sshd reads
+      ansible.builtin.find:
+        paths: /etc/ssh/sshd_config.d
+        patterns: "*.conf"
+        contains: '(?i)^\s*PasswordAuthentication\s+no\s*$'
+      register: hardening_inert_drop_ins
+
+    - name: Assert the managed drop-in was installed before the converge failed
+      ansible.builtin.assert:
+        that:
+          - hardening_inert_drop_ins.matched | int > 0
+        fail_msg: >-
+          No drop-in under /etc/ssh/sshd_config.d/ sets PasswordAuthentication
+          no, so the converge failed before installing it -- at validation,
+          at the install, or earlier -- and this scenario's premise ("the
+          managed drop-in is installed") did not hold. That failure is not the
+          one this scenario exists to observe.

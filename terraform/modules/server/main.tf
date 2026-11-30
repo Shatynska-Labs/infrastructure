@@ -31,11 +31,17 @@ resource "hcloud_firewall" "this" {
   name   = var.firewall_name
   labels = local.labels
 
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "22"
-    source_ips = var.ssh_allowed_cidrs
+  # SSH is opt-in like the web rules below: an empty ssh_allowed_cidrs closes
+  # public SSH entirely (hosts are reached over the tailnet, which this
+  # firewall does not gate), and Hetzner rejects an inbound rule with no source.
+  dynamic "rule" {
+    for_each = length(var.ssh_allowed_cidrs) > 0 ? [22] : []
+    content {
+      direction  = "in"
+      protocol   = "tcp"
+      port       = tostring(rule.value)
+      source_ips = var.ssh_allowed_cidrs
+    }
   }
 
   # HTTP/HTTPS are opt-in: no rule is created unless the caller sets

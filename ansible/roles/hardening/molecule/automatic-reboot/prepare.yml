@@ -1,0 +1,44 @@
+---
+# Arranges "unattended updates installed but not enabled" -- one of the two
+# host states named by "Updates are enabled whatever the image shipped". The
+# other (not installed at all) is `no-automatic-reboot`'s prepare.yml.
+#
+# The package is installed and `20auto-upgrades`, the file its own postinst
+# writes, is overwritten with both periodic switches OFF -- so a role that
+# only installs the package and trusts the image to have enabled it fails here.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install unattended-upgrades as an image might ship it
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: present
+        update_cache: true
+
+    - name: Disable unattended upgrades the way a host can carry them disabled
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "0";
+          APT::Periodic::Unattended-Upgrade "0";
+
+    - name: Read the effective switch the fixture just set
+      ansible.builtin.command:
+        argv: [apt-config, shell, HARDENING_UU, "APT::Periodic::Unattended-Upgrade"]
+      register: hardening_prepare_uu
+      changed_when: false
+
+    - name: Assert the fixture really left unattended upgrades disabled
+      ansible.builtin.assert:
+        that:
+          - hardening_prepare_uu.stdout | trim == "HARDENING_UU='0'"
+        fail_msg: >-
+          After the fixture, APT::Periodic::Unattended-Upgrade reads
+          '{{ hardening_prepare_uu.stdout }}', not '0' -- some other file in
+          /etc/apt/apt.conf.d overrides 20auto-upgrades, so this scenario
+          would not be starting from a disabled state and its "enabled"
+          assertions would establish nothing.

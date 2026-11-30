@@ -1,0 +1,22 @@
+---
+# The bootstrap's own converge: the operator's range supplied for this run.
+# `203.0.113.0/24` stands in for that range. In a real bootstrap it arrives as
+# an extra variable (`-e`) rather than a play variable; which variable source
+# supplies it is Ansible's precedence and not the role's behaviour, so a play
+# variable exercises the same role. Molecule's `idempotence` action re-runs
+# exactly this play, so a reconcile that removed and re-added a rule each pass
+# fails there.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs:
+      - "203.0.113.0/24"
+    # Required since notice-a-pending-reboot-and-decide-what-does-it; not this
+    # scenario's subject.
+    hardening_automatic_reboot: false
+  roles:
+    # The pending-reboot writer publishes into the directory this creates, as
+    # on a real host (ansible/playbooks/host-baseline.yml runs it first).
+    - role: host_metrics
+    - role: hardening

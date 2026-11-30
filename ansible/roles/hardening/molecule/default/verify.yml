@@ -197,6 +197,9 @@
           - "203.0.113.0/24"
         hardening_web_allowed_cidrs:
           - "198.51.100.0/24"
+        # Required since notice-a-pending-reboot-and-decide-what-does-it, as in
+        # converge.yml; not this re-converge's subject.
+        hardening_automatic_reboot: false
 
 
     # SPECIFIED -- scenario "An index older than the bound is refreshed". This

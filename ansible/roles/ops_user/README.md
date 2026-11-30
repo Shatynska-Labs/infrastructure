@@ -1,6 +1,6 @@
 # ops_user
 
-Provisions unprivileged, **interactive** operator accounts on the prod host — one Unix account per operator identity, each with its own SSH key, a normal shell, and membership of the `docker` group. Implements `iac-host-configuration`'s "Unprivileged Operator Accounts Support Interactive Host Inspection" requirement. See `add-ops-account`'s design.md for the full rationale.
+Provisions unprivileged, **interactive** operator accounts on every host this repository configures — one Unix account per operator identity, each with its own SSH key, a normal shell, and membership of the `docker` group. Implements `iac-host-configuration`'s "Unprivileged Operator Accounts Support Interactive Host Inspection" requirement. See `add-ops-account`'s design.md for the full rationale.
 
 It exists because this host previously had exactly one interactive login — `root`. The `deploy` account is deliberately shell-less (every key on it carries `restrict,command=...`), so diagnosing a misbehaving application meant handing out root.
 

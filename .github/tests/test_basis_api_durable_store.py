@@ -11,10 +11,10 @@ uncovered.
 
 Requirements traced (each cited by its capability's spec path and its name):
 
-- *Conditional Prod Volume Creation* and *Volume Attached to Prod Server at
+- *Conditional Volume Creation* and *Volume Attached to Prod Server at
   Creation* -- `openspec/specs/iac-data-volumes/spec.md`;
-- *Conditional Prod Server Creation* -- `openspec/specs/iac-server-lifecycle/spec.md`;
-- *No Store on This Host Holds Data Requiring Backup* --
+- *Conditional Server Creation* -- `openspec/specs/iac-server-lifecycle/spec.md`;
+- *No Store on Any Host Holds Data Requiring Backup* --
   `openspec/specs/iac-safety-hardening/spec.md`;
 - *Platform Data Volume Is Mounted at a Fixed Host Path* --
   `openspec/specs/iac-host-configuration/spec.md`;
@@ -464,8 +464,8 @@ def moved_blocks_naming_the_volume(path: Path) -> list[str]:
 
 
 class TestProductionVolumeSurvivesTheServerToggle(unittest.TestCase):
-    """*Conditional Prod Volume Creation*, *Volume Attached to Prod Server at
-    Creation*, *Conditional Prod Server Creation*, and *No Store on This Host
+    """*Conditional Volume Creation*, *Volume Attached to Prod Server at
+    Creation*, *Conditional Server Creation*, and *No Store on Any Host
     Holds Data Requiring Backup*'s scenario "A store admitted under the
     fallback survives the server toggle".
 
@@ -513,8 +513,7 @@ class TestProductionVolumeSurvivesTheServerToggle(unittest.TestCase):
         its effective existence depending on both toggles together"; "A stack
         whose volume is coupled to its server (`main-staging`) SHALL let the
         volume take its location from that server rather than declaring one".
-        Scenario "Disabling the server also removes the volume" and *Conditional
-        Prod Server Creation*'s "Other resources MAY be coupled". Green at
+        Scenario "Disabling the server also removes the volume" and *Conditional Server Creation*'s "Other resources MAY be coupled". Green at
         authoring; protects against the decoupling spreading to staging."""
         self.assertEqual([], staging_volume_offences(ROOT / STAGING_STACK))
 
@@ -1232,7 +1231,7 @@ def backlog_offences(backlog: Path) -> list[str]:
 
 
 class TestTheDocumentsRecordTheStore(unittest.TestCase):
-    """DERIVED throughout -- *No Store on This Host Holds Data Requiring
+    """DERIVED throughout -- *No Store on Any Host Holds Data Requiring
     Backup* is what these documents restate, but its scenarios name no
     document. Each check traces to the tasks.md item named. RED until tasks.md
     4.1 to 4.3 land."""

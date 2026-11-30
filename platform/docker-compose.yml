@@ -1,6 +1,6 @@
 services:
   traefik:
-    image: traefik:v3.7.19
+    image: traefik:v3.8.0
     restart: unless-stopped
     # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
     # its full history (28 d production, 29 d staging): production 50 MiB,
@@ -227,6 +227,12 @@ services:
       # applications/platform/metrics every host carries, because a glob
       # matching nothing is reported as a read error.
       - --collector.textfile.directory=/host/root/mnt/main/applications/*/metrics
+      # Host units' metrics (*A Pending Host Reboot Is Alerted On*): the one
+      # directory the `host_metrics` role creates on the root disk, read
+      # through the same read-only root mount. A fixed path, not a glob, so a
+      # host missing it raises TextfileMetricsUnreadable rather than silently
+      # reading nothing. The flag is repeatable (v1.13.1 --help).
+      - --collector.textfile.directory=/host/root/var/lib/host-metrics
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
@@ -261,6 +267,19 @@ services:
     # openspec/specs/iac-platform-services/spec.md's "Shared-Stack Memory Limits Are Sized From Observation".
     mem_limit: 256m
     memswap_limit: 256m
+    # OOM-kill events. cAdvisor reads them from the kernel log, and without
+    # the device it logs "Could not configure a source for OOM detection,
+    # disabling OOM events" and reports container_oom_events_total as 0 for
+    # every container -- so ContainerRestartingOrOOMKilled's OOM half could
+    # never fire (observed on both hosts, 2026-11-30). The device alone is
+    # refused ("operation not permitted"): the hosts set
+    # kernel.dmesg_restrict=1, so reading /dev/kmsg also needs CAP_SYSLOG.
+    # Measured on main-staging with v0.61.1 before committing: with both, a
+    # 32 MiB container OOM-killed six times counted 6 across its restarts.
+    devices:
+      - /dev/kmsg
+    cap_add:
+      - SYSLOG
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
@@ -382,7 +401,7 @@ services:
       # Editing either config below means regenerating this. The static check in
       # .github/tests fails the pull request and names the value it should hold,
       # so this is a paste rather than a calculation.
-      platform.config-checksum: "987e2250eb07"
+      platform.config-checksum: "ced51edc893d"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -415,7 +434,7 @@ services:
       start_period: 20s
 
   alertmanager:
-    image: prom/alertmanager:v0.35.0
+    image: prom/alertmanager:v0.35.1
     restart: unless-stopped
     # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
     # its full history (28 d production, 29 d staging): production 23 MiB,
@@ -458,7 +477,7 @@ services:
       start_period: 15s
 
   grafana:
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     restart: unless-stopped
     # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
     # its full history (28 d production, 29 d staging): production 325 MiB,
@@ -602,6 +621,17 @@ configs:
         - job_name: cadvisor
           static_configs:
             - targets: ["cadvisor:8080"]
+          # cAdvisor labels every series with the container's restart count,
+          # so each restart starts a new series. A container in an OOM or
+          # crash loop then leaves about one sample per series, and neither
+          # increase() nor changes() in ContainerRestartingOrOOMKilled can
+          # fire. Dropping the label keeps one series per container across
+          # restarts. Measured on main-staging, 2026-11-30: without it the
+          # rule never fired on a 32 MiB container OOM-killed 10 times; with
+          # it, it fired within two scrapes.
+          metric_relabel_configs:
+            - action: labeldrop
+              regex: container_label_restartcount
         - job_name: postgres-exporter
           static_configs:
             - targets: ["postgres-exporter:9187"]
@@ -763,7 +793,7 @@ configs:
                 description: "Traefik is publishing no certificate expiry carrying a cn label, or at least one certificate has lost it, so TLSCertificateExpiringSoon is watching nothing or cannot name what it watches."
 
             # record-basis-api-durable-store: backup age of a store admitted
-            # under the backup fallback of *No Store on This Host Holds Data
+            # under the backup fallback of *No Store on Any Host Holds Data
             # Requiring Backup*. The application writes, into its own
             # /mnt/main/applications/<app>/metrics, one pair per kind of
             # backup -- backup_last_success_timestamp_seconds{store, kind} and
@@ -803,8 +833,55 @@ configs:
               labels:
                 severity: warning
               annotations:
-                summary: "node-exporter cannot read an application metrics file"
-                description: "The textfile collector failed to read a file under /mnt/main/applications/*/metrics -- an unreadable mode, inconsistent help text, or no directory matching at all -- so backup-age alerts may be watching nothing. node-exporter's log names the file."
+                summary: "node-exporter cannot read a textfile metrics file"
+                description: "The textfile collector failed to read a file under /mnt/main/applications/*/metrics or /var/lib/host-metrics -- an unreadable mode, inconsistent help text, or no directory matching at all -- so backup-age or pending-reboot alerts may be watching nothing. node-exporter's log names the file."
+
+            # A pending reboot (*A Pending Host Reboot Is Alerted On*,
+            # openspec/specs/iac-platform-services/spec.md). The hardening
+            # role's writer publishes it into /var/lib/host-metrics at boot,
+            # when /run/reboot-required appears, and on every converge.
+            # 30 hours is longer than staging's automatic 03:00 window leaves
+            # a reboot pending (~21 h after the ~06:00 upgrade run); on
+            # production, which never reboots itself, it is the operator's
+            # trigger. The age is the writer's first observation this boot,
+            # kept across later updates, so neither a second update nor a
+            # Prometheus restart resets it.
+            - alert: HostRebootPending
+              expr: >-
+                host_reboot_required == 1
+                and (time() - host_reboot_required_first_seen_timestamp_seconds) > 30 * 3600
+              labels:
+                severity: warning
+              annotations:
+                summary: "A reboot has been pending on this host for over 30 hours"
+                description: "Installed updates do not take effect until the host reboots (cat /run/reboot-required.pkgs for which). Follow docs/runbook-reboot.md. On staging this means the 03:00 automatic window did not clear it."
+
+            # The writer stopping must not read as "no reboot pending". Each
+            # host's Prometheus scrapes only its own node-exporter, so absent()
+            # is per host.
+            - alert: HostRebootMetricAbsent
+              expr: absent(host_reboot_required)
+              for: 30m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Pending reboots are not being observed on this host"
+                description: "node-exporter serves no host_reboot_required series, so HostRebootPending cannot fire. Check that /var/lib/host-metrics/reboot-required.prom exists and that host-reboot-required-metric.service and .path are enabled; a converge rewrites it."
+
+            # A boot activation that did not run leaves the previous boot's
+            # value in place. The file label is the full in-container path
+            # (verified against v1.13.1). The writer's boot mode always
+            # replaces the file, so a healthy boot always advances its mtime.
+            - alert: HostRebootMetricNotWrittenSinceBoot
+              expr: >-
+                node_textfile_mtime_seconds{file=~".*/reboot-required.prom"}
+                < on() node_boot_time_seconds
+              for: 15m
+              labels:
+                severity: warning
+              annotations:
+                summary: "The pending-reboot metric was not written since this host last booted"
+                description: "host-reboot-required-metric.service did not run at boot, so the published value may be stale. Check systemctl status host-reboot-required-metric.service; a converge rewrites the file."
 
             # The textfile collector serves one of two series with the same
             # name and labels, drops the other and reports no read error; the

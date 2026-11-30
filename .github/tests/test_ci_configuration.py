@@ -1990,12 +1990,12 @@ class TestImageReferenceParsing(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
-# iac-cicd-pipeline / Gated Production Apply Applies the Reviewed Plan
+# iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan
 # --------------------------------------------------------------------------
 
 
 class TestApplyWorkflowTriggerIsPathFiltered(unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan."""
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan."""
 
     NON_INFRASTRUCTURE_PATHS = [
         "README.md",
@@ -2066,7 +2066,7 @@ class TestApplyWorkflowTriggerIsPathFiltered(unittest.TestCase):
 
 
 class TestRequiredCheckIsNotPathFiltered(unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan.
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan.
 
     The delta adds the constraint that the path filter is permissible only
     because the apply workflow is not a required check, and that a required
@@ -2177,7 +2177,7 @@ class TestTheAdmittedJobConditionIsExactlyOneLiteral(unittest.TestCase):
 
 
 class TestSavedPlanIsWhatGetsApplied(unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan.
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan.
 
     Regression guards for scenarios the delta carries through unchanged.
 
@@ -2213,7 +2213,8 @@ class TestSavedPlanIsWhatGetsApplied(unittest.TestCase):
         return value
 
     def test_every_apply_job_is_gated_on_a_github_environment(self) -> None:
-        """SPECIFIED -- scenarios "Merge does not apply immediately" and "Apply
+        """SPECIFIED -- scenarios "The apply waits only on its own Environment's
+        protection rules" and "Apply
         credentials are inaccessible before approval", read over the shape the
         delta states: "Every environment's apply job SHALL declare an
         `environment:`", resolved from that environment's own declaration rather
@@ -6011,7 +6012,7 @@ class TestTheAutomationCredentialIsDocumentedInTheReadme(
 
 
 # --------------------------------------------------------------------------
-# iac-safety-hardening / No Store on This Host Holds Data Requiring Backup
+# iac-safety-hardening / No Store on Any Host Holds Data Requiring Backup
 #
 # Derived from the delta specs of the OpenSpec change
 # `scope-the-shared-database-to-non-durable-data`, before any implementation of
@@ -6404,7 +6405,7 @@ def bind_mount_targets(service: str, source: str, path: Path | None = None) -> l
 
 
 class TestEveryPersistentStoreTheStackDeclaresIsClassified(unittest.TestCase):
-    """ADDED requirement: No Store on This Host Holds Data Requiring Backup.
+    """ADDED requirement: No Store on Any Host Holds Data Requiring Backup.
 
     WHAT PASSING THIS CLASS ESTABLISHES, AND WHAT IT DOES NOT
     --------------------------------------------------------
@@ -6495,7 +6496,7 @@ class TestEveryPersistentStoreTheStackDeclaresIsClassified(unittest.TestCase):
 
 
 class TestTheStoreCensusIsARealReadOfTheFile(unittest.TestCase):
-    """ADDED requirement: No Store on This Host Holds Data Requiring Backup.
+    """ADDED requirement: No Store on Any Host Holds Data Requiring Backup.
 
     The class above would pass identically if the census enumerated the four
     stores that exist today and read nothing. These run the same census over
@@ -6638,7 +6639,7 @@ class TestTheStoreCensusIsARealReadOfTheFile(unittest.TestCase):
 
 
 class TestTheStatedReasonsForTheClassifiedStoresStillHold(unittest.TestCase):
-    """ADDED requirement: No Store on This Host Holds Data Requiring Backup --
+    """ADDED requirement: No Store on Any Host Holds Data Requiring Backup --
     scenario "A store's stated reason ceases to hold".
 
     The scenario names its two examples outright: "the retention settings that
@@ -6787,7 +6788,7 @@ class TestTheStatedReasonsForTheClassifiedStoresStillHold(unittest.TestCase):
 
 
 class TestTheStatedReasonChecksAreARealReadOfTheFile(unittest.TestCase):
-    """ADDED requirement: No Store on This Host Holds Data Requiring Backup --
+    """ADDED requirement: No Store on Any Host Holds Data Requiring Backup --
     scenario "A store's stated reason ceases to hold".
 
     The class above asserts of the committed file. These run the same checks
@@ -7928,7 +7929,7 @@ class TestAProposedImageUpdateIsNotExemptFromTheStacksObligations(unittest.TestC
             "the README passage on automatically refreshed image pins does not tell a "
             "reviewer they owe the one question no check in this repository can answer: "
             "whether the proposed image declares a persistent store the current one does "
-            "not, per *No Store on This Host Holds Data Requiring Backup*",
+            "not, per *No Store on Any Host Holds Data Requiring Backup*",
         )
 
 
@@ -11562,9 +11563,10 @@ class TestEveryScheduledWorkflowReportsItsOwnLiveness(unittest.TestCase):
                 self.assertIsNone(
                     job.get("environment"),
                     f"{path.name}'s reporting job {key!r} declares "
-                    f"environment {job.get('environment')!r}. The `production` "
-                    "Environment is gated on required-reviewer approval, and an alarm "
-                    "that waits for a human to approve its own delivery is not an alarm",
+                    f"environment {job.get('environment')!r}. A job attached to an "
+                    "Environment waits on its protection rules, which may require a "
+                    "reviewer, and an alarm that could wait for a human to approve its "
+                    "own delivery is not an alarm",
                 )
 
     def test_the_reporting_job_reads_a_repository_scoped_secret(self) -> None:

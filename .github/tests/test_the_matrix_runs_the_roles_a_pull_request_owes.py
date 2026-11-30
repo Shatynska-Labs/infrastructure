@@ -1312,30 +1312,37 @@ class TestARoleNothingConvergesAndNothingTestsWidensOnItsOwn(unittest.TestCase):
     nothing tests runs every role" and "An unverifiable role alongside a
     verifiable one does not widen the run".
 
-    `ansible/roles/tailscale/` is named here rather than built as a fixture, per
-    tasks.md 1.5a: the tree contains this case NOW, and a fixture would let it
-    be read as hypothetical. `docs/backlog/` `report-an-absent-tailscale-auth-key` owns its having no
-    scenario.
+    ON A FIXTURE TREE, AND ONLY SINCE `report-an-absent-tailscale-auth-key`.
+    Until that change these assertions named `ansible/roles/tailscale/`, the
+    tree's one live instance of the case, so that it could not be read as
+    hypothetical. That change gave `tailscale` its first scenarios, and no role
+    in this repository is unverifiable now. The requirement still stands, so
+    the case is built here instead: a role nothing converges, beside one whose
+    closure is the whole suite and one whose closure is itself alone -- the
+    second of which is what lets the companion assertion below tell the two
+    readings apart.
     """
 
-    UNVERIFIABLE = "tailscale"
+    UNVERIFIABLE = "unverifiable"
 
     def setUp(self) -> None:
-        self.discovered = roles_with_molecule_scenarios()
-        self.assertIn(
+        tree = Tree(self)
+        tree.scenario("core", converge=converge_through_roles_list("- core"))
+        tree.scenario("runner", converge=converge_through_roles_list("- core", "- runner"))
+        tree.scenario("narrow", converge=converge_through_roles_list("- narrow"))
+        tree.role_file(
             self.UNVERIFIABLE,
-            role_names(),
-            f"`ansible/roles/{self.UNVERIFIABLE}/` is not a role directory in this "
-            "repository any more. This assertion is about the tree's own live "
-            "instance of the widening case; if the role was removed, the case needs "
-            "a new instance or a recorded decision that it has none",
+            "tasks/main.yml",
+            "---\n- name: Noop\n  ansible.builtin.debug:\n    msg: unverifiable\n",
         )
-        self.assertNotIn(
-            self.UNVERIFIABLE,
+        tree.role_file(self.UNVERIFIABLE, "defaults/main.yml", "---\n")
+        self.root = tree.root
+        self.discovered = roles_with_molecule_scenarios(self.root)
+        self.assertEqual(
+            {"core", "runner", "narrow"},
             self.discovered,
-            f"`{self.UNVERIFIABLE}` now carries scenarios, so it is no longer the "
-            "unverifiable role this assertion is about. That is good news and an "
-            "edit to this check, not a defect in the selector",
+            "the fixture tree's discovered roles are not the three it was built "
+            "with, so the assertions below would not be about the case they name",
         )
 
     def test_a_change_confined_to_it_runs_every_role(self) -> None:
@@ -1344,11 +1351,11 @@ class TestARoleNothingConvergesAndNothingTestsWidensOnItsOwn(unittest.TestCase):
         -- a required status check SHALL NOT be left unsatisfiable for a change
         this suite cannot verify".
 
-        Both wrong answers are asserted explicitly, per tasks.md 1.5a: not the
-        empty set, and not a row for a role with no `molecule/` directory.
-        Either makes a required check its author cannot make green.
+        Both wrong answers are asserted explicitly: not the empty set, and not a
+        row for a role with no `molecule/` directory. Either makes a required
+        check its author cannot make green.
         """
-        selection = selected([f"ansible/roles/{self.UNVERIFIABLE}/tasks/main.yml"], ROOT)
+        selection = selected([f"ansible/roles/{self.UNVERIFIABLE}/tasks/main.yml"], self.root)
         self.assertNotEqual(
             set(),
             selection,
@@ -1378,25 +1385,19 @@ class TestARoleNothingConvergesAndNothingTestsWidensOnItsOwn(unittest.TestCase):
         unverifiable whether or not the others run, so widening for it buys no
         coverage".
 
-        THE HALF A TEST EXERCISING THE ROLE BY ITSELF CANNOT DISTINGUISH, and
-        the two readings differ by six jobs. The widening is evaluated over the
-        selection as a whole rather than per attributed role, which is what
-        makes this row different from the one above.
+        THE HALF A TEST EXERCISING THE ROLE BY ITSELF CANNOT DISTINGUISH. The
+        widening is evaluated over the selection as a whole rather than per
+        attributed role, which is what makes this row different from the one
+        above.
         """
-        graph = graph_of(ROOT)
-        narrow = sorted(
-            role
-            for role in self.discovered
-            if (independent_reverse_closure(graph, {role}) & self.discovered) < self.discovered
+        companion = "narrow"
+        expected = independent_reverse_closure(graph_of(self.root), {companion}) & self.discovered
+        self.assertLess(
+            expected,
+            self.discovered,
+            f"`{companion}`'s closure is the whole suite, so this assertion cannot "
+            "distinguish the two readings it exists to separate",
         )
-        self.assertTrue(
-            narrow,
-            "no role in this tree has a closure smaller than the whole suite, so "
-            "this assertion cannot distinguish the two readings it exists to "
-            f"separate. The derived graph is {graph!r}",
-        )
-        companion = "swap" if "swap" in narrow else narrow[0]
-        expected = independent_reverse_closure(graph, {companion}) & self.discovered
         self.assertEqual(
             expected,
             selected(
@@ -1404,7 +1405,7 @@ class TestARoleNothingConvergesAndNothingTestsWidensOnItsOwn(unittest.TestCase):
                     f"ansible/roles/{self.UNVERIFIABLE}/defaults/main.yml",
                     f"ansible/roles/{companion}/tasks/main.yml",
                 ],
-                ROOT,
+                self.root,
             ),
             f"a diff touching `{self.UNVERIFIABLE}` alongside `{companion}` widened "
             f"beyond `{companion}`'s own selection. Widening for an unverifiable role "

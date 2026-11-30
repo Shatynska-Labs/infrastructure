@@ -1,0 +1,9 @@
+---
+# Converges the `host_metrics` role on its own. The role takes no input: the
+# directory's path is fixed by the requirement ("one fixed directory"), so there
+# is nothing for a caller to supply.
+- name: Converge
+  hosts: all
+  become: true
+  roles:
+    - role: host_metrics

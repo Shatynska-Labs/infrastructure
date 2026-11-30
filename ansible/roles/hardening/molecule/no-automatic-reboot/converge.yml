@@ -1,0 +1,19 @@
+---
+# Converges `host_metrics` and then `hardening`, in the order the baseline
+# playbook runs them, with a policy declaring no automatic reboots -- and no
+# reboot time, which design.md D1 makes required only when reboots are on, so
+# its absence here must not be refused (per "A Role's Absent Required Input Is
+# Reported by Name", scenario "An input consumed only under a condition is not
+# demanded when that condition does not hold").
+#
+# ASSUMPTION (interface): `hardening_automatic_reboot` is design.md D1's name.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs:
+      - "203.0.113.0/24"
+    hardening_automatic_reboot: false
+  roles:
+    - role: host_metrics
+    - role: hardening
