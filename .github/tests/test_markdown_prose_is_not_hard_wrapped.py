@@ -15,20 +15,29 @@ break (two trailing spaces or a backslash). Everything where Markdown's own
 structure requires a line break is exempt:
 
 - YAML frontmatter, fenced code, HTML blocks and comments;
-- indented lines: indented code, and list-item continuations;
+- indented code, at four columns, or four past a list item's content column;
 - lines opening a block: headings, list items, tables, blockquotes, thematic
   breaks and setext underlines, link reference definitions;
 - a run of `Label: value` lines, one fact per line. That is a record rather than
-  a wrapped paragraph -- `docs/runbook-rebuild.md`'s rehearsal record is one,
-  and `test_the_rebuild_runbook_records_its_rehearsal.py` requires its bare
-  form.
+  a wrapped paragraph -- `docs/runbook-rebuild.md`'s rehearsal record is
+  written that way, and so is a test plan's `Task 1.1:` list.
+
+A list item's text is paragraph text like any other. A line continuing it, at
+column 0 or at the item's content column, is a wrap; so is a wrapped paragraph
+inside an item. A nested list item is not.
 
 WHAT IS READ
 ------------
-Every committed `.md` file except those under `openspec/changes/archive/`. An
-archived record is not rewritten for style (AGENTS.md: an archived record is
-corrected only to make it say what actually happened), and a file reaches the
-archive only from a live change directory, where this check already read it.
+Every committed `.md` file except two sets:
+
+- `openspec/changes/archive/`. An archived record is not rewritten for style
+  (AGENTS.md: an archived record is corrected only to make it say what actually
+  happened), and seven archived files predate this check and carry wraps. A
+  live change's files are read while it is live; text added in the commit that
+  archives it is not.
+- The OpenSpec tool's generated files under `.claude/`. `openspec update`
+  rewrites them, so a join made here would not survive; a wrap in them is the
+  tool's to fix.
 
 Comments in `.py`, `.yml`, `.sh` and `.tf` files stay wrapped and are out of
 scope. This is a check, not a formatter: a formatter's prose rewrap would
@@ -47,9 +56,14 @@ from pathlib import Path
 
 from test_ci_configuration import ROOT, committed_files
 
-ARCHIVE = "openspec/changes/archive/"
+# Path prefixes this check does not read; the docstring gives each reason.
+NOT_READ = (
+    "openspec/changes/archive/",
+    ".claude/commands/opsx/",
+    ".claude/skills/openspec-",
+)
 
-FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 BLOCK_OPENER = re.compile(
     r"^(?:"
     r"#{1,6}(?:\s|$)"  # ATX heading
@@ -62,11 +76,17 @@ BLOCK_OPENER = re.compile(
     r"|\[[^\]]+\]:\s"  # link reference definition
     r")"
 )
+LIST_ITEM = re.compile(r"^(?P<marker>(?:[-*+]|\d{1,9}[.)])[ \t]+)(?P<text>\S.*)$")
 LABELLED = re.compile(r"^\*{0,2}[A-Z][A-Za-z0-9 .'-]{0,30}\*{0,2}:(?:\s|$)")
 
 
 def hard_wraps(text: str) -> list[int]:
-    """The 1-based numbers of lines continuing a hard-wrapped paragraph."""
+    """The 1-based numbers of lines continuing a hard-wrapped paragraph.
+
+    A list item's text is paragraph text, and so is a line indented to that
+    item's content column (short of code depth, four further columns): a
+    wrapped item, or a wrapped paragraph inside one, is flagged like any other.
+    """
     lines = text.split("\n")
     start = 0
     if lines and lines[0].strip() == "---":
@@ -78,6 +98,7 @@ def hard_wraps(text: str) -> list[int]:
     fence: str | None = None
     in_comment = False
     previous: str | None = None  # the previous line, where it was paragraph text
+    content_columns: list[int] = []  # content column of each open list item
     for number in range(start, len(lines)):
         line = lines[number]
         if in_comment:
@@ -98,13 +119,33 @@ def hard_wraps(text: str) -> list[int]:
             in_comment = True
             previous = None
             continue
-        if not line.strip() or line[0].isspace() or BLOCK_OPENER.match(line):
+        if not line.strip():
             previous = None
             continue
-        if previous is not None and not (LABELLED.match(previous) and LABELLED.match(line)):
-            found.append(number + 1)
+        indent = len(line) - len(line.lstrip())
+        body = line[indent:]
+        while content_columns and indent < content_columns[-1] and (indent > 0 or previous is None):
+            content_columns.pop()
+        if indent and not content_columns:
+            previous = None  # indented code outside any list
+            continue
+        if content_columns and indent >= content_columns[-1] + 4:
+            previous = None  # indented code inside a list item
+            continue
+        item = LIST_ITEM.match(body)
+        if item:
+            content_columns.append(indent + len(item.group("marker")))
+            body = item.group("text")
+            text_line = None if BLOCK_OPENER.match(body) else body
+        elif BLOCK_OPENER.match(body):
+            previous = None
+            continue
+        else:
+            if previous is not None and not (LABELLED.match(previous) and LABELLED.match(body)):
+                found.append(number + 1)
+            text_line = body
         hard_break = line.endswith("  ") or line.endswith("\\")
-        previous = None if hard_break else line
+        previous = None if hard_break else text_line
     return found
 
 
@@ -112,7 +153,7 @@ def checked_files() -> list[Path]:
     return [
         path
         for path in committed_files()
-        if path.suffix == ".md" and not str(path.relative_to(ROOT)).startswith(ARCHIVE)
+        if path.suffix == ".md" and not str(path.relative_to(ROOT)).startswith(NOT_READ)
     ]
 
 
@@ -150,7 +191,17 @@ class TestTheDetector(unittest.TestCase):
                 "~~~~",
                 "Intro:",
                 "- item",
-                "  continuation",
+                "  - nested item",
+                "    1. deeper item",
+                "",
+                "  Paragraph inside the item.",
+                "",
+                "      indented code inside the item",
+                "      more code",
+                "  ```",
+                "  fenced code inside the item",
+                "  fenced code inside the item",
+                "  ```",
                 "1. item",
                 "| a | b |",
                 "|---|---|",
@@ -183,8 +234,17 @@ class TestTheDetector(unittest.TestCase):
     def test_a_label_followed_by_wrapped_prose_is_flagged(self):
         self.assertEqual(hard_wraps("Note: this sentence\nwraps onto a second line.\n"), [2])
 
-    def test_a_paragraph_after_a_list_item_starts_fresh(self):
-        self.assertEqual(hard_wraps("- item\nlazy\n"), [])
+    def test_a_wrapped_list_item_is_flagged(self):
+        self.assertEqual(hard_wraps("- a list item that\n  wraps onto here\n"), [2])
+
+    def test_a_lazily_continued_list_item_is_flagged(self):
+        self.assertEqual(hard_wraps("- item\nlazy one\nlazy two\n"), [2, 3])
+
+    def test_a_wrapped_paragraph_inside_a_list_item_is_flagged(self):
+        self.assertEqual(hard_wraps("- item\n\n  para one\n  para two\n"), [4])
+
+    def test_a_paragraph_after_a_list_starts_fresh(self):
+        self.assertEqual(hard_wraps("- item\n\nNext paragraph.\n"), [])
 
 
 class TestMarkdownProseIsNotHardWrapped(unittest.TestCase):
