@@ -1,10 +1,9 @@
 ---
 kind: change
-waits_on: [report-an-absent-tailscale-auth-key]
-waits_for: "`report-an-absent-tailscale-auth-key`, which brings the `tailscale` role its first Molecule scenario; checkable as `ansible/roles/tailscale/molecule/` existing."
+waits_on: []
 design_with: []
 recorded_by: apply-host-configuration-through-a-gated-workflow
-re_checked: 2026-10-19
+re_checked: 2026-11-30
 ---
 
 Nothing reports what a host has drifted to between converges; the host layer is the only one without that (`drift.yml` sweeps Terraform nightly; the platform stack is redeployed on every merge). A scheduled `--check --diff` against each host is the host layer's `drift.yml`. It cannot live in the converge workflow, since a pre-approval job must hold no credential that reaches a host and check mode must authenticate.

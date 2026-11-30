@@ -246,7 +246,7 @@ The scope of "before" here is the role, not the whole host-baseline run: earlier
 ### Requirement: A Role's Absent Required Input Is Reported by Name
 Where a role takes an input that has no safe default, must therefore be supplied by its caller, and is consumed on every run of that role, the role SHALL detect that the input was not supplied and fail with a diagnostic naming the input and where it is expected to be set, before any task that acts on the host runs.
 
-The obligation is stated over inputs consumed unconditionally because those are the ones whose absence is knowable before the role acts. An input consumed only under a condition — a step skipped when the host is already in the state it would establish — is not required on a run where that step does not execute, and a role SHALL NOT be made to demand it on such a run. Reporting that class well is a separate obligation this requirement does not make.
+The obligation is stated over inputs consumed unconditionally because those are the ones whose absence is knowable before the role acts. An input consumed only under a condition — a step skipped when the host is already in the state it would establish — is not required on a run where that step does not execute, and a role SHALL NOT be made to demand it on such a run. Such an input SHALL nonetheless be reported by name on a run where that step will execute: the role SHALL decide, before the consuming step and under exactly the condition that decides whether the step runs, whether the input was supplied, and where it was not SHALL fail with a diagnostic naming the input and how to supply it, rather than leaving the consuming step to fail. That condition SHALL be stated once in the role and referenced by both the check and the consuming step, so that the two cannot come to disagree. Where the condition can only be decided from host state the role's own earlier tasks establish, the check MAY follow those tasks; it SHALL still precede the consuming step. Where the consuming step suppresses its own output — because it carries the input as a secret — the diagnostic SHALL NOT disclose the input's value.
 
 What counts as "not supplied" is the role's own contract, not a uniform emptiness test. A role MAY define an empty value as meaningful — a signal to discover the value, or a deliberately empty list — and where it does, an empty value is supplied and this requirement is satisfied by whatever that value then means. The obligation is that the unsupplied case is decided by the role and reported, not left to whichever task first evaluates the input.
 
@@ -269,8 +269,16 @@ Nor SHALL the obligation be treated as satisfied by an operator's ability to inf
 - **THEN** the run SHALL proceed with the meaning that role assigns the empty value, rather than reporting the input as missing
 
 #### Scenario: The check precedes the tasks that consume the input
-- **WHEN** such a role is run without its required input
+- **WHEN** a role whose input with no safe default is consumed on every run is run without that input
 - **THEN** the run SHALL fail before any task that acts on the host has changed it, so the failure is a refusal to proceed rather than a partial application
+
+#### Scenario: An input consumed only under a condition is not supplied on a run where that condition holds
+- **WHEN** a role whose only use of an input is a step that runs because the host is not yet in the state that step establishes is run without that input supplied
+- **THEN** the run SHALL fail before that step, with a message naming the input and how to supply it, rather than with whatever error — including a suppressed one — the consuming step would raise
+
+#### Scenario: A blank value for an input the role gives no meaning to empty is not supplied
+- **WHEN** such a role is run with the input set to an empty or whitespace-only string, and the role's own contract gives an empty value no meaning, on a run where the consuming step will execute
+- **THEN** the run SHALL fail with the same diagnostic as when the input was not supplied at all
 
 ### Requirement: Superseded Application Images Are Reclaimed at Deploy Time
 `/usr/local/bin/app-deploy` SHALL, after an application's containers have been brought up and reported healthy, remove the local images in that application's own image namespace that the application's current Compose file does not reference.
