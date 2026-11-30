@@ -41,8 +41,10 @@ Tests are derived in two passes (design D5). The first, before group 1, covers t
     - Molecule, each scenario run individually through `ansible/scripts/run-molecule test -s <name>`, all exit 0 with `verify: Executed: Successful` in DETAILS: `host_metrics/default`; `hardening/absent-reboot-policy`, `automatic-reboot`, `no-automatic-reboot`, `reboot-metric`, `default` (idempotence included) and `absent-ssh-cidrs`.
     - `hardening/default` first failed at `verify`. Its `verify.yml` re-runs the role without the new required input, and the role refused, correctly. Supplying `hardening_automatic_reboot: false` there (arrangement only; no assertion changed) made it pass.
     - No container was left (`docker ps -a`).
-- [ ] 4.2 Run the `build` review over the committed diff of groups 1–3, then open PR 1 and let CI run. The operator merges it; both converges run on the merge.
-- [ ] 4.3 The operator confirms both converges. On each host, `cat /var/lib/host-metrics/reboot-required.prom` shows the metric, and `52unattended-upgrades-local` carries that environment's policy.
+- [x] 4.2 Run the `build` review over the committed diff of groups 1–3, then open PR 1 and let CI run. The operator merges it; both converges run on the merge.
+  - PR #334, merged 2026-11-30 15:24 UTC as `fd186a8`. Host Converge run 46449935713 succeeded on `main-staging` and `main-production`, with `changed=9` on each: exactly this PR's nine new tasks.
+- [x] 4.3 The operator confirms both converges. On each host, `cat /var/lib/host-metrics/reboot-required.prom` shows the metric, and `52unattended-upgrades-local` carries that environment's policy.
+  - Confirmed by the operator 2026-11-30. Production: `52unattended-upgrades-local` holds `Automatic-Reboot "false"`, and the metric is `host_reboot_required 1`, first seen `1796053185`. Staging: the drop-in holds `Automatic-Reboot "true"`, `-Time "03:00"` and `-WithUsers "true"`, and the metric is `host_reboot_required 1`, first seen `1796053094`. Both hosts already had a reboot pending at the converge, so first-seen is the converge time, not the marker's.
 
 ## 5. Platform collection and alerts (PR 2)
 
