@@ -88,6 +88,12 @@ deploy_apps:
   - name: dro-psypra
     public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ/Q8qyJnLaxarw8AchwIQajZayH4kf7aCYbDCREaMF0 dro-psypra-deploy-main-production"
     probe_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL8YwILerk80PgvlFkZhbZG3d+vu36TDcIrwfBCiBIco dro-psypra-probe-main-production"
+  # Private site for home.shatynska.com (repo Shatynska-Labs/home, image
+  # ghcr.io/shatynska-labs/home, private package). It has no database yet, so
+  # it carries no probe key; the change that gives it a store adds one if the
+  # store is relational.
+  - name: home
+    public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ74kFmGGhd47tAKUAwCB/gypsUYFO1DkX7LDNyrjpMq home-deploy-main-production"
 
 # basis-api's own tree on the data volume, beneath the root-owned
 # `applications/` the environment declares (platform_data_volume_host_subdirs,
