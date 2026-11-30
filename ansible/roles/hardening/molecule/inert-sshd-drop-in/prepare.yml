@@ -1,0 +1,53 @@
+---
+# Fixture: a host on which the role's drop-in, wherever it is placed and
+# whatever it is named, cannot take effect for `PasswordAuthentication`.
+#
+# sshd takes the FIRST value it reads for a keyword, and Ubuntu's
+# /etc/ssh/sshd_config begins with its `Include` of sshd_config.d/. A
+# `PasswordAuthentication yes` placed ABOVE that Include is read before any
+# drop-in, so it wins over every drop-in -- which is the inert case the
+# requirement names ("an earlier file setting the same keyword") without this
+# scenario having to guess the role's file name to sort before it.
+#
+# ASSUMPTION, recorded in test-plan.md: the role manages a drop-in and does not
+# rewrite /etc/ssh/sshd_config itself (design.md Decision 5). A role that did
+# would remove this fixture, the scenario's WHEN would no longer hold, and
+# verify.yml would report a converge that succeeded.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the SSH server the fixture configures
+      ansible.builtin.apt:
+        name: openssh-server
+        state: present
+        update_cache: true
+
+    - name: Set PasswordAuthentication above every Include, where no drop-in can override it
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        line: PasswordAuthentication yes
+        insertbefore: BOF
+        firstmatch: true
+
+    # Also creates /run/sshd (a tmpfs here), without which `sshd -T` and
+    # `sshd -t` both refuse with "Missing privilege separation directory".
+    - name: Restart ssh so the running daemon carries the fixture
+      ansible.builtin.systemd:
+        name: ssh
+        state: restarted
+        enabled: true
+
+    - name: Read sshd's effective configuration with the fixture in place
+      ansible.builtin.command: sshd -T
+      register: hardening_fixture_sshd_t
+      changed_when: false
+
+    - name: Assert the fixture is what sshd reads
+      ansible.builtin.assert:
+        that:
+          - hardening_fixture_sshd_t.stdout is search('(?m)^passwordauthentication yes$')
+        fail_msg: >-
+          With the fixture in place sshd does not report
+          passwordauthentication yes, so the converge would have nothing inert
+          to detect.

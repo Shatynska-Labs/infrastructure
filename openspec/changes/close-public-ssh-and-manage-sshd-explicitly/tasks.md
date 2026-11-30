@@ -9,8 +9,8 @@ Verification commands referenced below, from this project's conventions:
 ## 1. Plan
 
 - [x] 1.1 Plan review by `ai-toolkit:change-plan-reviewer` reaches a verdict that permits proceeding, and any conditions are applied.
-- [ ] 1.2 Commit the approved plan.
-- [ ] 1.3 Derive tests from the deltas with `ai-toolkit:change-test-writer`, dispatched with all three rows of `AGENTS.md`'s *Testing* (Terraform module, Molecule for `hardening`, `.github/tests`), and commit them.
+- [x] 1.2 Commit the approved plan.
+- [x] 1.3 Derive tests from the deltas with `ai-toolkit:change-test-writer`, dispatched with all three rows of `AGENTS.md`'s *Testing* (Terraform module, Molecule for `hardening`, `.github/tests`), and commit them.
 
 ## 2. Terraform
 

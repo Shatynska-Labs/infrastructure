@@ -1,0 +1,12 @@
+---
+# Converges `hardening` with the committed steady-state posture this change
+# prescribes: no public SSH source at all (*Public SSH Is Closed Outside a
+# Host's Bootstrap*). The list is supplied, and empty -- not omitted, which the
+# role refuses (see `absent-ssh-cidrs`).
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs: []
+  roles:
+    - role: hardening
