@@ -531,7 +531,7 @@ Both hosts run with no further restriction, so any tailnet member can reach eith
 |---|---|---|---|
 | `TAILSCALE_OAUTH_CLIENT_ID` | **Each** stack's GitHub Environment, infrastructure repository | The OAuth client — the same client's values in both | `platform-deploy.yml`'s deploy job and `host-converge.yml`'s converge job, both for **every** stack |
 | `TAILSCALE_OAUTH_SECRET` | Same | Same | Same |
-| The server auth key | Password manager only, no GitHub secret | The auth key | You, passing it with `-e tailscale_auth_key=…` in stage 6.3 — there is no prompt for it, and the role has no default, so omitting it fails inside `tailscale` after two roles have already changed the host. That form puts the key in your workstation's shell history, so clear it or accept it; §6.3a covers the separate exposure of running `tailscale up` by hand on the host |
+| The server auth key | Password manager only, no GitHub secret | The auth key | You, passing it with `-e tailscale_auth_key=…` in stage 6.3 — there is no prompt for it, and the role has no default, so omitting it (or passing it empty) stops the run inside `tailscale`, at a check that names `tailscale_auth_key`, after two roles have already changed the host. That form puts the key in your workstation's shell history, so clear it or accept it; §6.3a covers the separate exposure of running `tailscale up` by hand on the host |
 
 Each application repository will need the same two OAuth values in stage 8; one OAuth client can serve all of them.
 
@@ -704,7 +704,9 @@ None of that is a reason to rebuild — **correct the input and run the same com
 
 **That assumes you can still reach the host.** `hardening` runs before `tailscale` and ends by enabling UFW, so at the moment of a tailscale failure the host answers on whatever `hardening_ssh_allowed_cidrs` allows — and the tailnet, which is the other way in, is precisely what has not come up. Both stacks here set an operator ISP range, so public SSH still gets you in. On a host configured for tailnet-only SSH, which the role permits and which is stricter than what this repository runs, a failure here would leave no way in at all, and rebuilding would be the recovery.
 
-One failure hides its own cause, and it is the one most likely to bite on a first run. If *Bring the host onto the tailnet* fails, Ansible prints only:
+A key that was **not supplied**, or supplied empty, does not get this far: the role stops at *Fail loudly if the auth key was not supplied for a host that must join*, whose message names `tailscale_auth_key`. Add `-e tailscale_auth_key=…` and run again.
+
+One failure still hides its own cause: a key that was supplied and **rejected**. If *Bring the host onto the tailnet* fails, Ansible prints only:
 
 ```
 fatal: [<host>]: FAILED! => {"censored": "the output has been hidden due to the
