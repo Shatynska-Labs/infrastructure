@@ -4,20 +4,20 @@ Tests are derived in two passes (design D5). The first, before group 1, covers t
 
 ## 1. Host-units metrics directory (PR 1)
 
-- [ ] 1.1 Add role `ansible/roles/host_metrics` creating `/var/lib/host-metrics` (root, `0755`), with a README stating the writer contract (atomic write, `0644`, consistent or absent `# HELP`/`# TYPE`) and citing *Host Units Write Metrics Into One Shared Directory on the Root Disk* in `openspec/specs/iac-host-configuration/spec.md`. Add a Molecule `default` scenario asserting owner, mode and presence. Verify with `ansible/scripts/run-molecule test -s default` showing `verify: Executed: Successful`.
-- [ ] 1.2 Add `host_metrics` to `ansible/playbooks/host-baseline.yml` before `hardening`, with a comment giving the reason. Verify with the `.github/tests` ordering assertion and `ansible-playbook --syntax-check`.
+- [x] 1.1 Add role `ansible/roles/host_metrics` creating `/var/lib/host-metrics` (root, `0755`), with a README stating the writer contract (atomic write, `0644`, consistent or absent `# HELP`/`# TYPE`) and citing *Host Units Write Metrics Into One Shared Directory on the Root Disk* in `openspec/specs/iac-host-configuration/spec.md`. Add a Molecule `default` scenario asserting owner, mode and presence. Verify with `ansible/scripts/run-molecule test -s default` showing `verify: Executed: Successful`.
+- [x] 1.2 Add `host_metrics` to `ansible/playbooks/host-baseline.yml` before `hardening`, with a comment giving the reason. Verify with the `.github/tests` ordering assertion and `ansible-playbook --syntax-check`.
 
 ## 2. Reboot policy in `hardening` (PR 1)
 
-- [ ] 2.1 Assert `hardening_automatic_reboot` (boolean) and, when true, `hardening_automatic_reboot_time` (`HH:MM`) in the role's first-task position, before anything changes. Declare both inputs in every existing `hardening` scenario (`default`, `absent-ssh-cidrs`), so that their refusals still reach the input each one is about. Add a Molecule scenario with no policy declared, expecting the refusal naming the input and an unchanged host. Verify each scenario's `verify` ran.
-- [ ] 2.2 Ensure `unattended-upgrades` is installed and enabled (`20auto-upgrades`), within `hardening_apt_cache_valid_time`'s bound. Write `/etc/apt/apt.conf.d/52unattended-upgrades-local` per design D1, with `Automatic-Reboot` explicit in both branches. Extend `molecule/default` to converge with automatic reboot at a stated time and assert the file's content. Add a scenario with `false` asserting `Automatic-Reboot "false"` and no reboot time. Verify each scenario's `verify` ran.
-- [ ] 2.3 Declare the policy in `ansible/inventory/group_vars/staging.yml` (`true`, `"03:00"`, with a comment citing design D4's 30-hour threshold) and `production.yml` (`false`, with a comment pointing to `docs/runbook-reboot.md`). Verify with `.github/tests` reading both files.
-- [ ] 2.4 Update `ansible/roles/hardening/README.md` (variables table, an unattended upgrades section). Verify with the docs prose tests in `.github/tests`.
+- [x] 2.1 Assert `hardening_automatic_reboot` (boolean) and, when true, `hardening_automatic_reboot_time` (`HH:MM`) in the role's first-task position, before anything changes. Declare both inputs in every existing `hardening` scenario (`default`, `absent-ssh-cidrs`), so that their refusals still reach the input each one is about. Add a Molecule scenario with no policy declared, expecting the refusal naming the input and an unchanged host. Verify each scenario's `verify` ran.
+- [x] 2.2 Ensure `unattended-upgrades` is installed and enabled (`20auto-upgrades`), within `hardening_apt_cache_valid_time`'s bound. Write `/etc/apt/apt.conf.d/52unattended-upgrades-local` per design D1, with `Automatic-Reboot` explicit in both branches. Extend `molecule/default` to converge with automatic reboot at a stated time and assert the file's content. Add a scenario with `false` asserting `Automatic-Reboot "false"` and no reboot time. Verify each scenario's `verify` ran.
+- [x] 2.3 Declare the policy in `ansible/inventory/group_vars/staging.yml` (`true`, `"03:00"`, with a comment citing design D4's 30-hour threshold) and `production.yml` (`false`, with a comment pointing to `docs/runbook-reboot.md`). Verify with `.github/tests` reading both files.
+- [x] 2.4 Update `ansible/roles/hardening/README.md` (variables table, an unattended upgrades section). Verify with the docs prose tests in `.github/tests`.
 
 ## 3. Pending-reboot writer in `hardening` (PR 1)
 
-- [ ] 3.1 Install `/usr/local/bin/host-reboot-required-metric`, `host-reboot-required-metric.service` (oneshot, `After=time-sync.target`, `WantedBy=multi-user.target`) and `.path` (`PathChanged=/run/reboot-required`), enabled. Boot and path activations run the script with no argument, and it always replaces the file. Every converge runs it with `--converge` and reports `changed` only when it replaced the file (design D3: content differs, or the file predates boot). Every `hardening` scenario's converge runs `host_metrics` before `hardening`, so the directory exists as on a real host. Verify with `ansible/scripts/run-molecule test -s default`, idempotence included.
-- [ ] 3.2 Molecule `verify`:
+- [x] 3.1 Install `/usr/local/bin/host-reboot-required-metric`, `host-reboot-required-metric.service` (oneshot, `After=time-sync.target`, `WantedBy=multi-user.target`) and `.path` (`PathChanged=/run/reboot-required`), enabled. Boot and path activations run the script with no argument, and it always replaces the file. Every converge runs it with `--converge` and reports `changed` only when it replaced the file (design D3: content differs, or the file predates boot). Every `hardening` scenario's converge runs `host_metrics` before `hardening`, so the directory exists as on a real host. Verify with `ansible/scripts/run-molecule test -s default`, idempotence included.
+- [x] 3.2 Molecule `verify`:
   - with no marker, the file reads `host_reboot_required 0`;
   - after creating `/run/reboot-required`, the file reads `1` with a first-seen timestamp, with no converge in between;
   - after rewriting the marker, the timestamp is unchanged;
@@ -27,11 +27,19 @@ Tests are derived in two passes (design D5). The first, before group 1, covers t
   - the file is mode `0644`, and no non-`.prom` temporary file remains.
 
   Add a scenario whose `prepare` creates the marker before the first converge and asserts `1` afterwards. Verify that each `verify` ran.
-- [ ] 3.3 Write `docs/runbook-reboot.md` per design D6: commands, a verification step, staging's window, and what a staging alert means. Verify that the commands match the hosts' SSH aliases and key paths used in `docs/runbook-rebuild.md`.
+- [x] 3.3 Write `docs/runbook-reboot.md` per design D6: commands, a verification step, staging's window, and what a staging alert means. Verify that the commands match the hosts' SSH aliases and key paths used in `docs/runbook-rebuild.md`.
 
 ## 4. Verify and ship PR 1
 
-- [ ] 4.1 Run `openspec validate --all --strict`, `python3 -m unittest discover --start-directory .github/tests`, and `pre-commit run --all-files` with the Galaxy role installed in this tree. Run Molecule for `host_metrics` and every `hardening` scenario individually. Record the outcomes here. The suite holds no platform-half tests yet (D5).
+- [x] 4.1 Run `openspec validate --all --strict`, `python3 -m unittest discover --start-directory .github/tests`, and `pre-commit run --all-files` with the Galaxy role installed in this tree. Run Molecule for `host_metrics` and every `hardening` scenario individually. Record the outcomes here. The suite holds no platform-half tests yet (D5).
+  - 2026-11-30, at the implementation commit:
+    - `python3 -m unittest discover --start-directory .github/tests`: 1859 tests, OK.
+    - `pre-commit run --all-files`, with the Galaxy role installed in this tree: every hook passed.
+    - `openspec validate --all`: 12 passed, 0 failed. This is the form `pr-validation.yml` runs. `openspec validate notice-a-pending-reboot-and-decide-what-does-it --strict` is valid. `--all --strict` fails on 9 main specs, with no change of this one among them; that is pre-existing and not the required check.
+    - `openspec validate --archived`: passes.
+    - Molecule, each scenario run individually through `ansible/scripts/run-molecule test -s <name>`, all exit 0 with `verify: Executed: Successful` in DETAILS: `host_metrics/default`; `hardening/absent-reboot-policy`, `automatic-reboot`, `no-automatic-reboot`, `reboot-metric`, `default` (idempotence included) and `absent-ssh-cidrs`.
+    - `hardening/default` first failed at `verify`. Its `verify.yml` re-runs the role without the new required input, and the role refused, correctly. Supplying `hardening_automatic_reboot: false` there (arrangement only; no assertion changed) made it pass.
+    - No container was left (`docker ps -a`).
 - [ ] 4.2 Run the `build` review over the committed diff of groups 1–3, then open PR 1 and let CI run. The operator merges it and approves production's converge.
 - [ ] 4.3 The operator confirms both converges. On each host, `cat /var/lib/host-metrics/reboot-required.prom` shows the metric, and `52unattended-upgrades-local` carries that environment's policy.
 
