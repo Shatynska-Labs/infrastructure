@@ -186,10 +186,12 @@
     update_cache: true
     cache_valid_time: "{{ hardening_apt_cache_valid_time }}"
 
-# The file the package's own debconf answer writes, so owning it is what
-# "enabled whatever the image shipped" takes: a host carrying it with "0" is
-# switched back on rather than overridden from a second file it would sort
-# behind or ahead of depending on its name.
+# The file the package's own debconf answer writes, so a host carrying it with
+# "0" is switched back on. What this does NOT neutralise, by decision (design
+# D1 of the change notice-a-pending-reboot-and-decide-what-does-it): a file
+# sorting after it that sets either switch to "0", or APT::Periodic::Enable
+# "0" -- Ubuntu's server image ships neither, and Molecule's container image
+# ships the latter, so in Molecule "enabled" is these two switches, not a run.
 - name: Enable unattended upgrades
   ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/20auto-upgrades
@@ -253,8 +255,11 @@
       # Managed by Ansible (hardening role).
       [Unit]
       Description=Publish whether a reboot is pending, for the platform's textfile collector
-      # time-sync: a clock stepped forward after this boot write would make it
-      # look older than the boot, and HostRebootMetricNotWrittenSinceBoot fire.
+      # time-sync, best-effort: a clock stepped forward after this boot write
+      # would make it look older than the boot. time-sync.target is passive and
+      # reached when timesyncd starts, not when the clock is synchronised, so
+      # this narrows that window rather than closing it; the next converge
+      # rewrites the file either way.
       After=local-fs.target time-sync.target
 
       [Service]
