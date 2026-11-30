@@ -1,0 +1,121 @@
+---
+# Provenance of each assertion (full classification in the change
+# close-public-ssh-and-manage-sshd-explicitly's test-plan.md):
+#
+#   four sshd -T values          SPECIFIED -- "The effective configuration is
+#                                key-only", and, against prepare.yml's planted
+#                                `PasswordAuthentication yes`, "An image
+#                                default allowing passwords is overridden".
+#   daemon offers publickey      SPECIFIED -- "The running daemon carries the
+#   and neither password method  asserted configuration": sshd -T reads FILES,
+#                                so only a client's view of the running daemon
+#                                shows the reload happened. prepare.yml showed
+#                                the same probe offering password first.
+#   22/tcp admitted from the     SPECIFIED -- "Tailnet SSH does not depend on
+#   tailnet range                public SSH sources".
+#   no other 22/tcp source,      SPECIFIED -- "none when that list is empty",
+#   Anywhere included            and "no rule permitting SSH from 0.0.0.0/0 on
+#                                any interface SHALL be introduced".
+#
+# "A second converge changes nothing" is not asserted here: it is Molecule's
+# own `idempotence` action in this scenario's default sequence, which fails on
+# any task -- the drop-in's or a reload handler's -- reporting `changed`.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    tailnet_range: 100.64.0.0/10
+  tasks:
+    - name: Read sshd's effective configuration
+      ansible.builtin.command: sshd -T
+      register: hardening_sshd_t
+      changed_when: false
+
+    - name: Assert the effective configuration is key-only
+      vars:
+        effective:
+          passwordauthentication: >-
+            {{ hardening_sshd_t.stdout
+                 | regex_search('(?m)^passwordauthentication [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+          kbdinteractiveauthentication: >-
+            {{ hardening_sshd_t.stdout
+                 | regex_search('(?m)^kbdinteractiveauthentication [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+          permitemptypasswords: >-
+            {{ hardening_sshd_t.stdout
+                 | regex_search('(?m)^permitemptypasswords [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+          permitrootlogin: >-
+            {{ hardening_sshd_t.stdout
+                 | regex_search('(?m)^permitrootlogin [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+      ansible.builtin.assert:
+        that:
+          - effective.passwordauthentication == 'no'
+          - effective.kbdinteractiveauthentication == 'no'
+          - effective.permitemptypasswords == 'no'
+          - effective.permitrootlogin == 'without-password'
+        fail_msg: >-
+          sshd's effective configuration after the converge is
+          passwordauthentication={{ effective.passwordauthentication }},
+          kbdinteractiveauthentication={{ effective.kbdinteractiveauthentication }},
+          permitemptypasswords={{ effective.permitemptypasswords }},
+          permitrootlogin={{ effective.permitrootlogin }};
+          the requirement is no, no, no, without-password -- whatever the
+          image's own drop-in (planted in prepare.yml as 50-cloud-init.conf,
+          permitting all four) says.
+
+    - name: Ask the running daemon which authentication methods it offers
+      ansible.builtin.command: >-
+        ssh -o BatchMode=yes -o PubkeyAuthentication=no
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+        -o ConnectTimeout=10 root@127.0.0.1 true
+      register: hardening_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the running daemon offers neither password method
+      vars:
+        offered: >-
+          {{ (hardening_probe.stderr
+              | regex_search('Permission denied [(][^)]*[)]') | default('', true)
+              | regex_replace('^Permission denied [(]|[)]$', '')).split(',') }}
+      ansible.builtin.assert:
+        that:
+          - "'publickey' in offered"
+          - "'password' not in offered"
+          - "'keyboard-interactive' not in offered"
+        fail_msg: >-
+          The running daemon offers {{ offered }} (stderr:
+          {{ hardening_probe.stderr }}). The files say key-only, but the
+          daemon still serving connections has not loaded them: the reload
+          did not happen, or did not happen before the converge ended. If
+          `publickey` is missing, the probe did not reach sshd at all and
+          this assertion observed nothing.
+
+    - name: Read the UFW rules admitting SSH
+      ansible.builtin.script: ssh_rules.py
+      args:
+        executable: python3
+      register: hardening_ssh_rules_raw
+      changed_when: false
+
+    - name: Get UFW status
+      ansible.builtin.command: ufw status
+      register: hardening_ufw_status
+      changed_when: false
+
+    - name: Assert SSH is admitted from the tailnet range and from nowhere else
+      vars:
+        sources: "{{ hardening_ssh_rules_raw.stdout | from_json | map(attribute='source') | unique | sort }}"
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' in hardening_ufw_status.stdout"
+          - sources == [tailnet_range]
+        fail_msg: >-
+          With hardening_ssh_allowed_cidrs empty, UFW admits SSH (22/tcp) from
+          {{ sources }} (rules: {{ hardening_ssh_rules_raw.stdout }}). It SHALL
+          admit it from {{ tailnet_range }} -- unconditionally, so a host whose
+          public sources are empty stays reachable -- and from no other
+          source, `Anywhere` included.

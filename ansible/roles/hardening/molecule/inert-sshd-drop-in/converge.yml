@@ -1,0 +1,60 @@
+---
+# Converges `hardening` on a host where the role's drop-in cannot take effect
+# for PasswordAuthentication (see prepare.yml). The run is expected to FAIL;
+# the block/rescue and the marker file are how verify.yml learns which way it
+# went -- see absent-ssh-cidrs/converge.yml for why both are mandatory, not
+# stylistic. The success branch is recorded too: a role that never reads the
+# effective configuration converges cleanly here, and verify.yml fails on it.
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Converge hardening against an sshd configuration that overrides the drop-in
+      block:
+        - name: Run the hardening role
+          ansible.builtin.include_role:
+            name: hardening
+          vars:
+            hardening_ssh_allowed_cidrs: []
+            # Required since notice-a-pending-reboot-and-decide-what-does-it; not this
+            # scenario's subject.
+            hardening_automatic_reboot: false
+
+        - name: Record that the role completed without failing
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-inert-sshd-drop-in-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': ''
+                } | to_nice_json
+              }}
+      rescue:
+        # A looped assertion reports "One or more items failed" at the top
+        # level and the useful message per item, so both are recorded.
+        - name: Record the failure the inert drop-in produced
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-inert-sshd-drop-in-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': (
+                    (ansible_failed_result.msg | default('') | string)
+                    ~ ' '
+                    ~ (ansible_failed_result.results | default([])
+                       | map(attribute='msg', default='') | map('string') | join(' '))
+                  )
+                } | to_nice_json
+              }}

@@ -1,0 +1,64 @@
+---
+# Converges `hardening` with a public SSH list holding one canonical entry and
+# one with host bits set -- the run-time range an operator could plausibly
+# type for a bootstrap (`176.104.184.7/24` rather than `176.104.184.0/24`).
+# The canonical entry is there so a check refusing EVERY entry, or the list as
+# a whole, cannot pass by accident: the message has to name the bad one.
+#
+# The run is expected to FAIL; see absent-ssh-cidrs/converge.yml for why the
+# block/rescue and the marker file are mandatory rather than stylistic. The
+# success branch is recorded too: the pre-change role accepts this list,
+# converges, and verify.yml fails on it.
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Converge hardening with a non-canonical SSH source
+      block:
+        - name: Run the hardening role
+          ansible.builtin.include_role:
+            name: hardening
+          vars:
+            hardening_ssh_allowed_cidrs:
+              - "203.0.113.0/24"
+              - "176.104.184.7/24"
+            # Required since notice-a-pending-reboot-and-decide-what-does-it; not this
+            # scenario's subject.
+            hardening_automatic_reboot: false
+
+        - name: Record that the role completed without failing
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-non-canonical-ssh-cidr-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure the non-canonical source produced
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-non-canonical-ssh-cidr-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': (
+                    (ansible_failed_result.msg | default('') | string)
+                    ~ ' '
+                    ~ (ansible_failed_result.results | default([])
+                       | map(attribute='msg', default='') | map('string') | join(' '))
+                  )
+                } | to_nice_json
+              }}

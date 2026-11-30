@@ -1,6 +1,6 @@
 # tailscale
 
-Joins every host this repository configures to a private tailnet, so the `deploy-platform-compose-stack` GitHub Actions deploy job can reach it over SSH without widening `ssh_allowed_cidrs`/`hardening_ssh_allowed_cidrs` beyond the operator's own CIDR. See `connect-platform-deploy-via-tailscale`'s design.md for the full rationale, including why a UFW rule (not just this role) was needed for SSH to actually be reachable over the new `tailscale0` interface.
+Joins every host this repository configures to a private tailnet, which is how every caller reaches it over SSH — the operator, the converge workflow and the deploy jobs — since public SSH is closed (`ssh_allowed_cidrs`/`hardening_ssh_allowed_cidrs` are empty outside a host's bootstrap). See `connect-platform-deploy-via-tailscale`'s design.md for the full rationale, including why a UFW rule (not just this role) was needed for SSH to actually be reachable over the new `tailscale0` interface.
 
 ## Key storage
 

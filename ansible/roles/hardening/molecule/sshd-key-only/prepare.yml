@@ -1,0 +1,100 @@
+---
+# Fixture for "An image default allowing passwords is overridden": a drop-in
+# like the one Ubuntu's cloud images ship (`50-cloud-init.conf`), here
+# permitting every method the role must close. Planted by this scenario rather
+# than relied on from the image, because the pinned Molecule image is Ubuntu
+# 22.04 while the hosts run a newer release (design.md Decision 5).
+#
+# All four keywords are planted, not only the scenario's
+# `PasswordAuthentication`: without them, three of verify.yml's four effective
+# values are sshd's own defaults or Ubuntu's main file, and would pass against
+# a role that set nothing. DERIVED -- the scenario names one keyword; the other
+# three are what makes "The effective configuration is key-only" discriminate.
+#
+# The fixture is checked before the role runs -- both the files sshd reads
+# (`sshd -T`) and what the running daemon offers a client -- so a pass in
+# verify.yml cannot come from a fixture that never took effect.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the SSH server the fixture configures and the client the probe uses
+      ansible.builtin.apt:
+        name:
+          - openssh-server
+          - openssh-client
+        state: present
+        update_cache: true
+
+    - name: Plant an image-style drop-in permitting every method the role must close
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/50-cloud-init.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          PasswordAuthentication yes
+          KbdInteractiveAuthentication yes
+          PermitEmptyPasswords yes
+          PermitRootLogin yes
+
+    - name: Restart ssh so the running daemon carries the planted settings
+      ansible.builtin.systemd:
+        name: ssh
+        state: restarted
+        enabled: true
+
+    - name: Read sshd's effective configuration with the fixture in place
+      ansible.builtin.command: sshd -T
+      register: hardening_fixture_sshd_t
+      changed_when: false
+
+    - name: Assert the fixture is what sshd reads
+      vars:
+        effective:
+          passwordauthentication: >-
+            {{ hardening_fixture_sshd_t.stdout
+                 | regex_search('(?m)^passwordauthentication [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+          kbdinteractiveauthentication: >-
+            {{ hardening_fixture_sshd_t.stdout
+                 | regex_search('(?m)^kbdinteractiveauthentication [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+          permitemptypasswords: >-
+            {{ hardening_fixture_sshd_t.stdout
+                 | regex_search('(?m)^permitemptypasswords [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+          permitrootlogin: >-
+            {{ hardening_fixture_sshd_t.stdout
+                 | regex_search('(?m)^permitrootlogin [a-z-]+$')
+                 | default('unset ABSENT', true) | split(' ') | last | lower }}
+      ansible.builtin.assert:
+        that:
+          - effective.passwordauthentication == 'yes'
+          - effective.kbdinteractiveauthentication == 'yes'
+          - effective.permitemptypasswords == 'yes'
+          - effective.permitrootlogin == 'yes'
+        fail_msg: >-
+          The planted drop-in is not sshd's effective configuration
+          ({{ effective | to_json }}), so verify.yml's assertions would pass
+          against a role that changed nothing. Check that
+          /etc/ssh/sshd_config Includes /etc/ssh/sshd_config.d/*.conf on this
+          image.
+
+    - name: Ask the running daemon which authentication methods it offers
+      ansible.builtin.command: >-
+        ssh -o BatchMode=yes -o PubkeyAuthentication=no
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+        -o ConnectTimeout=10 root@127.0.0.1 true
+      register: hardening_fixture_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the running daemon offers password authentication before the role runs
+      ansible.builtin.assert:
+        that:
+          - hardening_fixture_probe.stderr is search('Permission denied [(]([^)]*,)?password(,[^)]*)?[)]')
+        fail_msg: >-
+          Before the role ran, the daemon did not offer password
+          authentication (stderr: {{ hardening_fixture_probe.stderr }}), so verify.yml's
+          probe could not tell a reloaded daemon from one that never offered it.

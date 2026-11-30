@@ -1,0 +1,76 @@
+---
+# Provenance of each assertion (full classification in the change
+# close-public-ssh-and-manage-sshd-explicitly's test-plan.md):
+#
+#   outcome == 'failed'             SPECIFIED -- "the run SHALL fail". Against
+#                                   the pre-change role it FAILS: that role
+#                                   adds the rule and converges.
+#   message names the entry         SPECIFIED -- "naming the entry".
+#   ufw is not installed            SPECIFIED -- "before any task changes the
+#                                   host". `Ensure UFW is installed` is the
+#                                   role's first host-changing task (design.md
+#                                   Decision 5 keeps it first), and the pinned
+#                                   image ships no ufw (absent-ssh-cidrs
+#                                   records this), so its absence is the
+#                                   observable form of a refusal.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    outcome_path: /var/tmp/molecule-non-canonical-ssh-cidr-outcome.json
+    bad_entry: 176.104.184.7/24
+  tasks:
+    - name: Read the outcome converge.yml recorded
+      ansible.builtin.slurp:
+        src: "{{ outcome_path }}"
+      register: hardening_noncanonical_outcome_raw
+
+    - name: Report the recorded outcome
+      ansible.builtin.debug:
+        var: hardening_noncanonical_outcome_raw.content | b64decode | from_json
+
+    - name: Assert the run failed rather than adding a rule it would later delete
+      vars:
+        outcome: "{{ hardening_noncanonical_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - outcome.outcome == "failed"
+        fail_msg: >-
+          The role converged with {{ bad_entry }} in hardening_ssh_allowed_cidrs.
+          UFW stores that network as 176.104.184.0/24, so a reconcile comparing
+          against the list would not recognise its own rule and would delete
+          it -- cutting off a bootstrap converge and making every run
+          non-idempotent. The entry SHALL be refused before anything changes.
+
+    - name: Assert the failure names the offending entry
+      vars:
+        outcome: "{{ hardening_noncanonical_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - bad_entry in outcome.failed_msg
+        fail_msg: >-
+          The run failed at '{{ outcome.failed_task_name }}' (action
+          '{{ outcome.failed_action }}') with '{{ outcome.failed_msg }}', which
+          does not name {{ bad_entry }}. The failure SHALL name the entry.
+
+    - name: Gather the instance's installed packages
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Assert the package facts were actually gathered
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages is defined
+          - ansible_facts.packages | length > 0
+        fail_msg: >-
+          No package facts were gathered, so the "ufw is not installed"
+          assertion below would pass having observed nothing.
+
+    - name: Assert the host was not changed before the run stopped
+      ansible.builtin.assert:
+        that:
+          - "'ufw' not in ansible_facts.packages"
+        fail_msg: >-
+          ufw is installed after a run refused for a non-canonical SSH source.
+          The refusal SHALL precede every task that changes the host, and
+          `Ensure UFW is installed` is the role's first.

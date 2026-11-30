@@ -595,8 +595,8 @@ jobs:
           ansible-galaxy role install -r requirements.yml -p roles
 
       # Joins this runner to the tailnet the hosts are members of. SSH is only
-      # reachable this way: the cloud firewall admits the operator's range and
-      # nothing else, and widening it to a continuous-integration provider's
+      # reachable this way: outside a host's bootstrap the cloud firewall admits
+      # SSH from nowhere, and widening it to a continuous-integration provider's
       # address range would replace a boundary with a formality. The OAuth
       # client is scoped to this job's Environment like every other secret it
       # uses, and creates an ephemeral per-run node rather than a long-lived
