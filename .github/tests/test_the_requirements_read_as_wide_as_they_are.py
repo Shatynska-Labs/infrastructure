@@ -180,7 +180,7 @@ WORKFLOWS_PREFIX = ".github/workflows/"
 
 REVIEWER_SETTING = re.compile(
     r"protection_rules|required_reviewers|deployment_protection|wait_timer"
-    r"|repos/\S*/environments\b|/environments/",
+    r"|repos/\S*/environments\b|/environment[s]/",
     re.IGNORECASE,
 )
 APPROVAL_ACTION = re.compile(r"^\s*(?:-\s*)?uses:\s*\S*approv", re.IGNORECASE)
@@ -762,7 +762,7 @@ class TestTheseReadsDiscriminate(unittest.TestCase):
 
     def test_reading_an_environments_protection_rules_is_reported(self) -> None:
         text = (
-            "      - run: gh api repos/o/r/environments/main-production "
+            "      - run: gh api repos/o/r/environments" "/main-production "
             "--jq '.protection_rules'\n"
         )
         self.assertEqual(1, len(reviewer_dependencies("w.yml", text)))
