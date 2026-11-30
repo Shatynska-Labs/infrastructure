@@ -1,0 +1,88 @@
+---
+# Verifies "Host Units Write Metrics Into One Shared Directory on the Root
+# Disk" (openspec/specs/iac-host-configuration/spec.md), scenario "The
+# directory exists after a converge".
+#
+# Provenance of each assertion (full classification in the change
+# notice-a-pending-reboot-and-decide-what-does-it's test-plan.md):
+#
+#   path is /var/lib/host-metrics   DERIVED -- the requirement fixes "one fixed
+#                                   directory" without naming it; design.md D2
+#                                   names it.
+#   exists, is a directory          SPECIFIED -- "SHALL exist at its fixed path".
+#   owned by root (uid 0)           SPECIFIED -- "owned by root".
+#   group root (gid 0)              DERIVED -- design.md D2 "root-owned".
+#   others may read and traverse    SPECIFIED -- "readable and traversable by
+#                                   every account".
+#   mode exactly 0755               DERIVED -- design.md D2. Narrower than the
+#                                   scenario, which forbids nothing about write
+#                                   bits; recorded so a reviewer can loosen it.
+#   on the root filesystem          SPECIFIED -- the requirement's "on its root
+#                                   filesystem rather than on the platform data
+#                                   volume".
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    host_metrics_directory: /var/lib/host-metrics
+  tasks:
+    - name: Stat the host-units metrics directory
+      ansible.builtin.stat:
+        path: "{{ host_metrics_directory }}"
+      register: host_metrics_directory_stat
+
+    - name: Assert the directory exists at its fixed path
+      ansible.builtin.assert:
+        that:
+          - host_metrics_directory_stat.stat.exists
+          - host_metrics_directory_stat.stat.isdir
+        fail_msg: >-
+          {{ host_metrics_directory }} is not a directory after the converge.
+          Every writer of host-unit metrics, and node-exporter's textfile
+          collector, depend on it existing.
+
+    - name: Assert the directory is owned by root
+      ansible.builtin.assert:
+        that:
+          - host_metrics_directory_stat.stat.uid == 0
+          - host_metrics_directory_stat.stat.gid == 0
+        fail_msg: >-
+          {{ host_metrics_directory }} is owned by uid
+          {{ host_metrics_directory_stat.stat.uid }} gid
+          {{ host_metrics_directory_stat.stat.gid }}, not root. prepare.yml
+          left it owned by nobody, so a role that does not state the owner
+          leaves it there.
+
+    - name: Assert every account can read and traverse the directory
+      ansible.builtin.assert:
+        that:
+          - host_metrics_directory_stat.stat.roth
+          - host_metrics_directory_stat.stat.xoth
+        fail_msg: >-
+          {{ host_metrics_directory }} is mode
+          {{ host_metrics_directory_stat.stat.mode }}; others cannot read and
+          traverse it, so a collector not running as root reads nothing.
+
+    - name: Assert the directory's mode is the one the design states
+      ansible.builtin.assert:
+        that:
+          - host_metrics_directory_stat.stat.mode == "0755"
+        fail_msg: >-
+          {{ host_metrics_directory }} is mode
+          {{ host_metrics_directory_stat.stat.mode }}, not 0755 (design.md D2).
+          DERIVED assertion.
+
+    - name: Read which mount holds the directory
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, TARGET, --target, "{{ host_metrics_directory }}"]
+      register: host_metrics_directory_mount
+      changed_when: false
+
+    - name: Assert the directory is on the root filesystem
+      ansible.builtin.assert:
+        that:
+          - host_metrics_directory_mount.stdout | trim == "/"
+        fail_msg: >-
+          {{ host_metrics_directory }} is held by the mount at
+          '{{ host_metrics_directory_mount.stdout | trim }}', not by the root
+          filesystem.

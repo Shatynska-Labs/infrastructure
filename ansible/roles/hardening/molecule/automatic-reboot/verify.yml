@@ -1,0 +1,92 @@
+---
+# Verifies "An environment declaring automatic reboots reboots in its window"
+# and, for a host where the package was installed but disabled, "Updates are
+# enabled whatever the image shipped".
+#
+# What is read is apt's EFFECTIVE configuration (`apt-config shell`), after
+# every file in /etc/apt/apt.conf.d has been merged -- that is what
+# unattended-upgrades itself acts on, so it is the observable form of "the
+# unattended-update configuration SHALL enable automatic reboot". A file that
+# says the right thing but is overridden by a later one fails here.
+#
+# Provenance (full classification in the change
+# notice-a-pending-reboot-and-decide-what-does-it's test-plan.md):
+#
+#   unattended-upgrades installed       SPECIFIED -- "installed and enabled".
+#   APT::Periodic::Unattended-Upgrade 1 SPECIFIED as to "enabled"; DERIVED as
+#   APT::Periodic::Update-Package-Lists to these two keys (design.md D1).
+#   1
+#   Automatic-Reboot "true"             SPECIFIED -- "enable automatic reboot
+#                                       when a reboot is pending".
+#   Automatic-Reboot-Time "04:17"       SPECIFIED -- "at that stated time and at
+#                                       no other": the one effective value is
+#                                       the declared one.
+#   Automatic-Reboot-WithUsers "true"   DERIVED -- design.md D1.
+#   drop-in at 52unattended-upgrades-   DERIVED -- design.md D1 (path, and that
+#   local carries the time              the package's own file is not edited).
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    hardening_expected_apt_config:
+      - key: "APT::Periodic::Unattended-Upgrade"
+        value: "1"
+      - key: "APT::Periodic::Update-Package-Lists"
+        value: "1"
+      - key: "Unattended-Upgrade::Automatic-Reboot"
+        value: "true"
+      - key: "Unattended-Upgrade::Automatic-Reboot-Time"
+        value: "04:17"
+      - key: "Unattended-Upgrade::Automatic-Reboot-WithUsers"
+        value: "true"
+  tasks:
+    - name: Gather the instance's installed packages
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Assert unattended-upgrades is installed
+      ansible.builtin.assert:
+        that:
+          - "'unattended-upgrades' in ansible_facts.packages"
+        fail_msg: "unattended-upgrades is not installed after the converge"
+
+    - name: Read apt's effective value for each key the policy governs
+      ansible.builtin.command:
+        argv: [apt-config, shell, HARDENING_VALUE, "{{ item.key }}"]
+      register: hardening_apt_config_values
+      changed_when: false
+      loop: "{{ hardening_expected_apt_config }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Assert each effective value is the one the declared policy requires
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim == "HARDENING_VALUE='" ~ item.item.value ~ "'"
+        fail_msg: >-
+          {{ item.item.key }} is effectively
+          '{{ item.stdout | trim | default('(unset)', true) }}', not
+          '{{ item.item.value }}'. apt merges every file in
+          /etc/apt/apt.conf.d, so a correct line in a file that sorts before
+          another setting the same key loses.
+        quiet: true
+      loop: "{{ hardening_apt_config_values.results }}"
+      loop_control:
+        label: "{{ item.item.key }}"
+
+    - name: Read the local reboot-policy drop-in
+      ansible.builtin.slurp:
+        src: /etc/apt/apt.conf.d/52unattended-upgrades-local
+      register: hardening_reboot_dropin
+
+    - name: Assert the drop-in states automatic reboot and the declared time
+      vars:
+        hardening_dropin_text: "{{ hardening_reboot_dropin.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - hardening_dropin_text is search('(?im)^\s*Unattended-Upgrade::Automatic-Reboot\s+"true"\s*;')
+          - hardening_dropin_text is search('(?im)^\s*Unattended-Upgrade::Automatic-Reboot-Time\s+"04:17"\s*;')
+        fail_msg: >-
+          /etc/apt/apt.conf.d/52unattended-upgrades-local does not itself
+          state the policy (design.md D1):
+          {{ hardening_dropin_text }}
