@@ -920,6 +920,8 @@ Traefik, PostgreSQL and monitoring, deployed by `platform-deploy.yml` on a merge
 
 Nothing needs creating by hand: each job creates its own check on its first ping (`?create=1`). But an auto-created check carries the vendor's **default** period, so once each appears, set it to the value Appendix A gives — otherwise a weekly job alarms daily and you learn to ignore it. Route these checks to Slack `#alerts`, **not** to the destination the `alertmanager` check above alerts to: that one is the alarm for when everything is down, and a weekly continuous-integration failure must not erode it.
 
+**On these checks the slug is load-bearing and the name is not.** Each job pings `hc-ping.com/<ping key>/<slug>?create=1`, so re-slugging a check at the observer alone does not fail: the next ping creates a second check under the old slug, and the re-slugged one goes quiet a period later. Rename them freely; never re-slug one to tidy the list. The `alertmanager` checks above are reached by their own ping URL, so neither their name nor their slug is load-bearing.
+
 ### 7.2 Generate the platform's own passwords
 
 ```sh
@@ -1129,7 +1131,7 @@ The graces are set against **observed** scheduling, not against the `cron:` line
 
 **The Alertmanager grace is 2 minutes rather than 5 for a reason worth stating, since the sentence under that table was written to justify the old pair.** The Watchdog pings every 2 minutes and the period is 5, so the check already tolerates two missed pings before the grace begins; 2 minutes of grace alarms after about seven minutes of silence where 5 would take ten. For the alarm that exists for when everything else is down, the tighter of the two is the right one.
 
-The host slug is templated from `inventory_hostname`, which is why the two servers are named differently in their `terraform.tfvars` — sharing a name would merge them into one check, where the live host's weekly success would keep it green while the other's timer was dead.
+The slug column is what each reporter addresses, so it changes only with the reporter — §7.1 says why, and *Renaming a server afterwards* covers the one case where a reporter's slug moves. The host slug is templated from `inventory_hostname`, which is why the two servers are named differently in their `terraform.tfvars` — sharing a name would merge them into one check, where the live host's weekly success would keep it green while the other's timer was dead.
 
 **Staging's prune check is red only between its first converge and its first platform deploy.** §6.5 says why — an empty keep set is a refusal, not licence to remove everything — and that interval ends at stage 7, which now runs for staging too. A prune check still red on the first Monday after a deploy is a real failure to read rather than the expected state.
 
