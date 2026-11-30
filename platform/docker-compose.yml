@@ -401,7 +401,7 @@ services:
       # Editing either config below means regenerating this. The static check in
       # .github/tests fails the pull request and names the value it should hold,
       # so this is a paste rather than a calculation.
-      platform.config-checksum: "f67aa418b8c2"
+      platform.config-checksum: "ced51edc893d"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -621,6 +621,17 @@ configs:
         - job_name: cadvisor
           static_configs:
             - targets: ["cadvisor:8080"]
+          # cAdvisor labels every series with the container's restart count,
+          # so each restart starts a new series. A container in an OOM or
+          # crash loop then leaves about one sample per series, and neither
+          # increase() nor changes() in ContainerRestartingOrOOMKilled can
+          # fire. Dropping the label keeps one series per container across
+          # restarts. Measured on main-staging, 2026-11-30: without it the
+          # rule never fired on a 32 MiB container OOM-killed 10 times; with
+          # it, it fired within two scrapes.
+          metric_relabel_configs:
+            - action: labeldrop
+              regex: container_label_restartcount
         - job_name: postgres-exporter
           static_configs:
             - targets: ["postgres-exporter:9187"]
