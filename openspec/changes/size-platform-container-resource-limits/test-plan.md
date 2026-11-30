@@ -101,6 +101,8 @@ The dispatch named no shared arrangement, and AGENTS.md states that none exists 
 | `container_health_dashboards`, `all_panels`, `panel_targets`, `reads`, `memory_panels`, `memory_panel_offences` | Reading the "Container health" dashboard JSON | `M.TestTheContainerHealthDashboardShowsEachLimit.*` and its discriminators | No. `test_ci_configuration.py`'s `dashboard_provider_entries` reads provider files, not dashboards. |
 | `service_block`, `GOOD_COMMENT`, `rules_config`, `RULE_EXPR`, `dashboard_config`, `TestTheseChecksDiscriminate.write`, `.rules_fixture`, `.dashboard_fixture` | Fixture stack definitions built from scratch | `M.TestTheseChecksDiscriminate.*` | Analogue only: `C.TestTheseAssertionsAreARealReadOfTheFile.compose_fixture` builds a rules-only fixture. It is not reusable for service blocks with raw comments. |
 
+**Disposition (apply, 2026-11-30): every entry above is kept local.** Reason: AGENTS.md records that no suite has a shared test arrangement, and creating one is a testing-strategy decision outside this change (`share-the-static-suites-test-arrangement` in `docs/backlog/` is the change that would make it). The two entries restated from test modules stay restated, not imported, by the same rule.
+
 ## Baseline
 
 - **Before:** full suite, `python3 -m unittest discover --start-directory .github/tests` from the repository root, at `da9ddb4`. That commit is the plan commit `45002a9` plus task 1.1's backlog commit. Result: **1773 tests, OK**, in 36.4 s.

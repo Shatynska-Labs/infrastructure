@@ -382,7 +382,7 @@ services:
       # Editing either config below means regenerating this. The static check in
       # .github/tests fails the pull request and names the value it should hold,
       # so this is a paste rather than a calculation.
-      platform.config-checksum: "9e37de8bfcb7"
+      platform.config-checksum: "987e2250eb07"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -502,7 +502,7 @@ services:
       # dashboards. A change to any of them moves it, including the last, and a
       # change to none of the others' configs does not. Regenerate it when any
       # of the five changes; the static check names the correct value.
-      platform.config-checksum: "a30c32a2a7bc"
+      platform.config-checksum: "815104ca2019"
     environment:
       # Never left at its image default -- see iac-platform-services's
       # "The dashboard interface has no default credential" scenario.
@@ -643,6 +643,24 @@ configs:
               annotations:
                 summary: "Container {{ $$labels.name }} is crash-looping or was OOM-killed"
                 description: "{{ $$labels.name }} has restarted repeatedly or hit an OOM kill in the last 10 minutes."
+
+            # A container holding its working set near the memory limit it
+            # declares, sustained -- so a limit sized too tight is seen before
+            # it OOM-kills. `> 0` drops unlimited containers, which cAdvisor
+            # reports as limit 0: dividing by 0 gives +Inf and would fire for
+            # every one of them. `name` is in `on (...)` because one-to-one
+            # matching under `on` keeps only the listed labels.
+            - alert: ContainerNearMemoryLimit
+              expr: >-
+                container_memory_working_set_bytes{name!=""}
+                / on (id, name) (container_spec_memory_limit_bytes{name!=""} > 0)
+                > 0.9
+              for: 15m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Container {{ $$labels.name }} is above 90% of its memory limit"
+                description: "{{ $$labels.name }} has held its working set above 90% of its memory limit for 15 minutes; an OOM kill follows if it reaches the limit."
 
             - alert: HostDiskPressure
               expr: >-
@@ -986,7 +1004,9 @@ configs:
             "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "targets": [
-              { "expr": "sum by (name) (container_memory_usage_bytes{name!=\"\"})", "legendFormat": "{{name}}" }
+              { "expr": "sum by (name) (container_memory_working_set_bytes{name!=\"\"})", "legendFormat": "{{name}} working set" },
+              { "expr": "container_spec_memory_limit_bytes{name!=\"\"} > 0", "legendFormat": "{{name}} limit" },
+              { "expr": "sum by (name) (container_memory_usage_bytes{name!=\"\"})", "legendFormat": "{{name}} usage" }
             ]
           },
           {

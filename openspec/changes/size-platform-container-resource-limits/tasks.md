@@ -9,17 +9,18 @@
 
 ## 3. Near-limit alert and dashboard
 
-- [ ] 3.1 Add `ContainerNearMemoryLimit` to `prometheus_rules` as `design.md` gives it: working set over the limit on `(id, name)`, limit filtered `> 0`, `name!=""` on both selectors, `> 0.9` for 15m, `severity: warning`, with a summary naming the container as `{{ $$labels.name }}` (Compose's `$` escaping, as every existing rule has it).
-- [ ] 3.2 On the "Container health" dashboard's memory panel, add the working-set and limit series with their legends, and give the existing usage series its legend, as `design.md`'s Dashboard section gives them.
-- [ ] 3.3 Regenerate the `platform.config-checksum` labels on prometheus and grafana.
+- [x] 3.1 Add `ContainerNearMemoryLimit` to `prometheus_rules` as `design.md` gives it: working set over the limit on `(id, name)`, limit filtered `> 0`, `name!=""` on both selectors, `> 0.9` for 15m, `severity: warning`, with a summary naming the container as `{{ $$labels.name }}` (Compose's `$` escaping, as every existing rule has it).
+- [x] 3.2 On the "Container health" dashboard's memory panel, add the working-set and limit series with their legends, and give the existing usage series its legend, as `design.md`'s Dashboard section gives them.
+- [x] 3.3 Regenerate the `platform.config-checksum` labels on prometheus and grafana.
 
 ## 4. Verify
 
-- [ ] 4.1 Provision the working tree: `ansible-galaxy role install -r ansible/requirements.yml -p ansible/roles`, plus anything else README's Local setup marks as per working tree.
-- [ ] 4.2 `openspec validate --all --strict`.
-- [ ] 4.3 `python3 -m unittest discover --start-directory .github/tests` from the repository root, including the derived tests.
-- [ ] 4.4 `docker compose -f platform/docker-compose.yml config` (with the placeholder environment the CI check uses) parses, and shows `mem_limit` equal to `memswap_limit` on every service.
-- [ ] 4.5 `pre-commit run --all-files`.
+- [x] 4.1 Provision the working tree: `ansible-galaxy role install -r ansible/requirements.yml -p ansible/roles`, plus anything else README's Local setup marks as per working tree.
+- [x] 4.2 `openspec validate --all --strict`.
+  - This change passes `--strict`. `--all --strict` fails on all nine main specs for over-long requirement warnings already present on the trunk, so it was also run in the form CI runs (`pr-validation.yml`): `openspec validate --all` 11/11 and `--archived` 75/75 passed.
+- [x] 4.3 `python3 -m unittest discover --start-directory .github/tests` from the repository root, including the derived tests. 1816 tests, OK.
+- [x] 4.4 `docker compose -f platform/docker-compose.yml config` (with the placeholder environment the CI check uses) parses, and shows `mem_limit` equal to `memswap_limit` on every service. Eight pairs, each equal.
+- [x] 4.5 `pre-commit run --all-files`.
 
 ## 5. Ship
 
