@@ -112,6 +112,13 @@
   become: true
   roles:
     - role: docker
+    # BEFORE `hardening`, whose pending-reboot writer publishes into the
+    # directory this creates; a writer running first fails its write and
+    # leaves no metric. Any later role writing host-unit metrics also runs
+    # after this. `.github/tests` asserts the order. See
+    # openspec/specs/iac-host-configuration/spec.md, "Host Units Write Metrics
+    # Into One Shared Directory on the Root Disk".
+    - role: host_metrics
     - role: hardening
     - role: tailscale
     # AFTER `tailscale`, AND THE ORDER IS LOAD-BEARING RATHER THAN TIDY. This
