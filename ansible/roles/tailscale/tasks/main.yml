@@ -53,8 +53,9 @@
 #    repeated.
 # 2. The install is PINNED to an exact version. A stale index does not hand a
 #    pinned install an older candidate; it hands it nothing.
-# 3. This role carries no Molecule scenario, so nothing here would observe a
-#    bound behaving either way. See docs/backlog/ `report-an-absent-tailscale-auth-key`.
+# 3. No scenario of this role would observe a bound behaving either way. Its
+#    scenarios (absent-auth-key, empty-auth-key) exercise the auth-key check,
+#    and nothing in them tells a fetched index from a reused one.
 #
 # See the change cache-the-apt-index-within-a-converge.
 - name: Ensure Tailscale is installed (pinned exact version)
@@ -84,10 +85,13 @@
   failed_when: false
   check_mode: false
 
-# Idempotent: only calls `tailscale up` when not already connected, so a
-# re-run doesn't attempt to re-register an already-joined node. no_log
-# because the auth key would otherwise appear in the task's command
-# output.
+# WHETHER THIS RUN JOINS THE TAILNET, decided once. Both the auth-key check
+# and the join below read this fact and nothing else, so the two cannot come
+# to disagree -- a second copy of the expression is exactly how a check could
+# fire on a host that will not join, or stay silent on one that will. See
+# openspec/specs/iac-host-configuration/spec.md, "A Role's Absent Required
+# Input Is Reported by Name". `set_fact` runs under `--check` too, so a check
+# run evaluates the same condition an applying one does.
 #
 # The first three limbs guard the fourth, and their ORDER is load-bearing:
 # `or` short-circuits, so an emptiness check has to be its own earlier limb.
@@ -108,6 +112,51 @@
 # iac-host-configuration's "Host is reachable over the tailnet" scenario
 # unsatisfied on a real run. Skipping is the dangerous direction here;
 # attempting `tailscale up` on an already-connected host is harmless.
+- name: Decide whether this run joins the tailnet
+  ansible.builtin.set_fact:
+    tailscale_join_required: >-
+      {{
+        (tailscale_status_check.rc | default(1)) != 0 or
+        (tailscale_status_check.stdout | default('') | trim | length) == 0 or
+        not ((tailscale_status_check.stdout | default('') | trim) is match('^\{')) or
+        (tailscale_status_check.stdout | from_json).BackendState | default('') != "Running"
+      }}
+
+# THE AUTH KEY IS ASKED FOR ONLY HERE, and only on a run that will join. It is
+# consumed by the join alone, so a host already on the tailnet -- every host
+# the pipeline can reach, which is why `host-converge.yml` passes it empty --
+# never has it read. On a run that will join, an unsupplied, non-string or
+# blank key stops here by name instead of at the join, whose `no_log` would
+# hide the cause behind a `censored` result.
+#
+# It follows the install and start rather than leading the role, which is the
+# requirement's allowance for a condition read from host state: whether the
+# key is needed is a question `tailscaled` answers, and it cannot answer
+# before it is installed and running. Those tasks are idempotent, so a re-run
+# with the key reports them `ok`.
+#
+# No `no_log`: it would censor this message too. Nothing in the message is
+# read from the key, and `assert` reports the failing expression, not the
+# value -- which, on any run that reaches the message, is blank anyway.
+- name: Fail loudly if the auth key was not supplied for a host that must join
+  ansible.builtin.assert:
+    that:
+      - tailscale_auth_key is defined
+      - tailscale_auth_key is string
+      - tailscale_auth_key | trim | length > 0
+    fail_msg: >-
+      tailscale_auth_key was not supplied, or is blank, and this host is not on
+      the tailnet, so this run has to join it. The role has no default for it --
+      pass it on the command line as -e tailscale_auth_key=<tskey-auth-...>
+      (docs/bootstrap-a-new-host.md, stage 6.3; this role's README). If this
+      host IS already on the tailnet, its `tailscale status` could not be read:
+      see docs/bootstrap-a-new-host.md section 6.3a.
+  when: tailscale_join_required
+
+# Idempotent: only calls `tailscale up` when not already connected, so a
+# re-run doesn't attempt to re-register an already-joined node. no_log
+# because the auth key would otherwise appear in the task's command
+# output.
 #
 # `--hostname` PINS THE NAME THIS HOST REPORTS, and it is not decoration. With
 # no pin the reported name is derived from the host's OWN name, which the
@@ -117,11 +166,7 @@
 # `"Hostname": ""`, so nothing pinned it and the derivation was live.
 - name: Bring the host onto the tailnet
   ansible.builtin.command: "tailscale up --authkey={{ tailscale_auth_key }} --hostname={{ inventory_hostname }}"
-  when: >
-    (tailscale_status_check.rc | default(1)) != 0 or
-    (tailscale_status_check.stdout | default('') | trim | length) == 0 or
-    not ((tailscale_status_check.stdout | default('') | trim) is match('^\{')) or
-    (tailscale_status_check.stdout | from_json).BackendState | default('') != "Running"
+  when: tailscale_join_required
   changed_when: true # this task only ever runs when the host wasn't already connected, so it always represents a real state change
   no_log: true
 
@@ -155,7 +200,8 @@
 # instead compares against what the host reported BEFORE the task ran, so a
 # converge whose only effect was to re-assert an already-correct name reports no
 # change -- which is what makes a play recap readable as evidence, and the recap
-# is what stands in for the Molecule scenario this role does not have.
+# is what stands in for a scenario here, since no container this role's
+# scenarios converge can be a host already on the tailnet.
 #
 # The `when:` that remains guards PARSEABILITY and nothing else: the same three
 # limbs, in the same order and for the same reasons, that guard the `from_json`

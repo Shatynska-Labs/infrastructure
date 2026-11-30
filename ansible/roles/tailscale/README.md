@@ -18,4 +18,4 @@ After the host successfully joins for the first time, go to the admin console's 
 
 | Variable | Default | Description |
 |---|---|---|
-| `tailscale_auth_key` | *(required, no default)* | Auth key used to join this host to the tailnet. Reusable, non-ephemeral. |
+| `tailscale_auth_key` | *(required to join, no default)* | Auth key used to join this host to the tailnet. Reusable, non-ephemeral. Read only on a run that joins — a host not yet on the tailnet. On such a run an unsupplied, empty or whitespace-only key stops the role at a check that names it, before the join; a host already on the tailnet never reads it, which is why the pipeline passes it empty. |
