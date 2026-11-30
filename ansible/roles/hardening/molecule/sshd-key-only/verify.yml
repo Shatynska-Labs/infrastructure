@@ -55,14 +55,15 @@
           - effective.passwordauthentication == 'no'
           - effective.kbdinteractiveauthentication == 'no'
           - effective.permitemptypasswords == 'no'
-          - effective.permitrootlogin == 'without-password'
+          - effective.permitrootlogin in ['prohibit-password', 'without-password']
         fail_msg: >-
           sshd's effective configuration after the converge is
           passwordauthentication={{ effective.passwordauthentication }},
           kbdinteractiveauthentication={{ effective.kbdinteractiveauthentication }},
           permitemptypasswords={{ effective.permitemptypasswords }},
           permitrootlogin={{ effective.permitrootlogin }};
-          the requirement is no, no, no, without-password -- whatever the
+          the requirement is no, no, no, prohibit-password (printed as
+          without-password by older OpenSSH) -- whatever the
           image's own drop-in (planted in prepare.yml as 50-cloud-init.conf,
           permitting all four) says.
 

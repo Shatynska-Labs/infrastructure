@@ -141,6 +141,7 @@ Examined and judged **not** obsolete (recorded so the absence of an entry is dis
 2. **The role does not rewrite `/etc/ssh/sshd_config`.** `inert-sshd-drop-in` makes the drop-in inert by a line above `sshd_config`'s `Include`. If the implementation also manages `sshd_config`, the fixture is removed, the WHEN no longer holds, and the scenario reports a converge that succeeded. Depends: Molecule `inert-sshd-drop-in`.
 3. **Reload-before-assert is in the same task file.** The ordering check looks for `meta: flush_handlers` between the drop-in task and the `sshd -T` read within one file under `ansible/roles/hardening/tasks/`. An implementation splitting them across `include_tasks` files would be reported. Depends: `test_the_drop_in_notifies_and_is_flushed_before_sshd_t`.
 4. **`sshd -T` reports `PermitRootLogin prohibit-password` as `without-password`** on the pinned Ubuntu 22.04 image's OpenSSH, as the spec states. Depends: `sshd-key-only`.
+   **Disposition (task 5.2a):** true of that image and false of the hosts. OpenSSH 10.2p1 on both hosts prints `prohibit-password`, which failed every post-merge converge. The scenario and the role now accept either name; the image still exercises only `without-password`, so the other spelling is covered by the hosts' own converges and not by Molecule.
 5. **Stack skills.** `testing` and `ansible` were loaded (`ansible` after the tests were drafted; nothing in it changed them); the library's `terraform` and `python` skills were not loaded.
 
 ## Missing shared arrangement
