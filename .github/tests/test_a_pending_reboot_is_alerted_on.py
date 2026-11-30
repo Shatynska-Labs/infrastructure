@@ -435,7 +435,7 @@ class TestAPendingHostRebootIsAlertedOn(unittest.TestCase):
 
     def test_a_reboot_pending_beyond_thirty_hours_is_alerted_on(self) -> None:
         """SPECIFIED -- scenarios "A reboot pending too long raises an alert"
-        (naming the host, pointing to the procedure) and "A reboot pending
+        (pointing to the procedure) and "A reboot pending
         briefly raises nothing" (a 30-hour threshold on the first observation's
         age, conjoined with pending). DERIVED: the rule name, series names, the
         expression's form and `docs/runbook-reboot.md` (design.md D3, D4, D6)."""
@@ -741,6 +741,89 @@ class TestThePendingRebootChecksDiscriminate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(AssertionError):
                 collection_offences(Path(root) / PLATFORM_COMPOSE)
+
+
+
+# ---------------------------------------------------------------------------
+# Added after derivation (test-plan.md, Derivation 2, "Amended after
+# derivation"): the amended scenario *A reboot pending too long raises an
+# alert* says the alert fires "through that host's own stack's alert channel".
+# Which channel a stack's webhook reaches is a per-Environment secret no static
+# read can see; what a static read CAN see is that no child route diverts the
+# three rules from the root receiver, which is the stack's Slack.
+# ---------------------------------------------------------------------------
+ALERTMANAGER_CONFIG = "alertmanager_config"
+
+
+def _alertmanager_document(path: Path) -> dict:
+    configs = compose_document(path).get("configs")
+    definition = configs.get(ALERTMANAGER_CONFIG) if isinstance(configs, dict) else None
+    content = definition.get("content") if isinstance(definition, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise AssertionError(f"the `{ALERTMANAGER_CONFIG}` config carries no inline content")
+    return yaml.safe_load(content) or {}
+
+
+def _route_names_alert(route: dict, name: str) -> bool:
+    rendered = yaml.safe_dump({key: route.get(key) for key in ("matchers", "match", "match_re") if key in route})
+    return name in rendered
+
+
+def routing_offences(path: Path) -> list[str]:
+    """Every one of the three alerts a child route sends somewhere other than
+    the root receiver every other rule reaches."""
+    document = _alertmanager_document(path)
+    route = document.get("route") or {}
+    root_receiver = route.get("receiver")
+    receivers = [r.get("name") for r in document.get("receivers") or [] if isinstance(r, dict)]
+    if not root_receiver or root_receiver not in receivers:
+        return [f"the root route's receiver {root_receiver!r} is not declared"]
+    offences = []
+    stack = list(route.get("routes") or [])
+    while stack:
+        child = stack.pop()
+        if not isinstance(child, dict):
+            continue
+        stack.extend(child.get("routes") or [])
+        for name in THREE_ALERTS:
+            receiver = child.get("receiver")
+            if _route_names_alert(child, name) and receiver not in (None, root_receiver):
+                offences.append(f"{name} is routed to {receiver}")
+    return offences
+
+
+class TestThePendingRebootAlertsReachTheStacksChannel(unittest.TestCase):
+    """*A Pending Host Reboot Is Alerted On*, scenario *A reboot pending too
+    long raises an alert*, as amended."""
+
+    def test_no_route_diverts_the_three_alerts_from_the_root_receiver(self) -> None:
+        """SPECIFIED -- "SHALL fire through that host's own stack's alert
+        channel". The channel itself is the stack's secret; the static half is
+        that the rules reach the root receiver."""
+        self.assertEqual([], routing_offences(ROOT / PLATFORM_COMPOSE))
+
+
+class TestTheRoutingCheckDiscriminates(unittest.TestCase):
+    def _compose_with_route(self, child: dict) -> Path:
+        document = compose_document(ROOT / PLATFORM_COMPOSE)
+        alertmanager = _alertmanager_document(ROOT / PLATFORM_COMPOSE)
+        route = alertmanager.setdefault("route", {})
+        route["routes"] = list(route.get("routes") or []) + [child]
+        document["configs"][ALERTMANAGER_CONFIG]["content"] = yaml.safe_dump(alertmanager)
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        path = directory / "docker-compose.yml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        return path
+
+    def test_a_diverting_route_is_reported(self) -> None:
+        path = self._compose_with_route({"matchers": [f'alertname="{PENDING}"'], "receiver": "deadmansswitch"})
+        self.assertEqual([f"{PENDING} is routed to deadmansswitch"], routing_offences(path))
+
+    def test_a_route_to_the_root_receiver_is_not_reported(self) -> None:
+        root = _alertmanager_document(ROOT / PLATFORM_COMPOSE)["route"]["receiver"]
+        path = self._compose_with_route({"matchers": [f'alertname="{ABSENT}"'], "receiver": root})
+        self.assertEqual([], routing_offences(path))
 
 
 if __name__ == "__main__":

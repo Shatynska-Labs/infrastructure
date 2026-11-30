@@ -183,7 +183,7 @@ Each test's docstring carries its classification too.
 
 - node-exporter reads the host-units directory through a textfile-collector flag under a read-only `/` mount's target. The application directories are still collected. No mount other than `/` reaches the host-units directory. node-exporter is not on `platform_edge`.
 - the pending alert requires the pending metric to be `1`, joined with `and` (not `or`/`unless`) to the age of the *first observation* (`time() - <first-seen>`), compared with `>`/`>=` against exactly 30 hours. Scenarios 1 and 2.
-- the pending alert's annotations name a host through a label template, and point to the operator procedure.
+- ~~the pending alert's annotations name a host through a label template~~ (superseded by the 2026-11-30 amendment below), and point to the operator procedure.
 - the absent rule and the not-written rule each wait a non-zero, sustained period ("for a sustained period"). Their exact lengths are derived.
 - the not-written rule compares the file's mtime *below* the boot time.
 
@@ -202,12 +202,12 @@ Each test's docstring carries its classification too.
 
 - **"No new mount and no new network"** beyond the host-units directory. A static read has no baseline to compare against without pinning a snapshot of node-exporter's current mounts and networks. Taking that snapshot would mean reading the implementation file, and the pin would go stale with any later legitimate change. What is asserted: no mount other than `/` reaches the directory, and node-exporter is not on the application network. An unrelated extra mount or network added in this change is left to `build` review of the diff.
 - **That the rules evaluate as described**: firing after 30 h, silence before, `absent()` per host. This needs a Prometheus evaluation. See `promtool` above, and tasks.md 6.2.
-- **Routing of the three alerts to Slack.** It is stated in design.md's goals, but not in the delta's scenarios. Existing routing tests cover the root receiver.
+- **Which channel the three alerts reach.** The amended scenario names "that host's own stack's alert channel". That channel is the stack's Slack webhook, a per-Environment secret that no static read can see. The static half, that no child route diverts the three rules from the root receiver, is asserted since the amendment (see below).
 - **The pending rule's `for:`.** D4 gives none, and the scenarios fix none.
 
 ## Interface assumptions and unresolved project questions
 
-1. **Which label names the host.** The spec says the alert names the host. D4 says the summary does, but no artifact says through which label. Each host's Prometheus scrapes only its own node-exporter, so `$labels.instance` may name the scrape target rather than the host. **Assumption taken:** any `$labels.<x>`, `$externalLabels.<x>`, `.Labels.<x>` or `.ExternalLabels.<x>` template in the rule's annotations satisfies the check. The implementer should use whatever label actually carries the host's name in this stack. Depends on it: `test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`, and `test_annotations_naming_no_host_are_reported`.
+1. **Superseded by the 2026-11-30 amendment below; kept for the record.** **Which label names the host.** The spec says the alert names the host. D4 says the summary does, but no artifact says through which label. Each host's Prometheus scrapes only its own node-exporter, so `$labels.instance` may name the scrape target rather than the host. **Assumption taken:** any `$labels.<x>`, `$externalLabels.<x>`, `.Labels.<x>` or `.ExternalLabels.<x>` template in the rule's annotations satisfies the check. The implementer should use whatever label actually carries the host's name in this stack. Depends on it: `test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`, and `test_annotations_naming_no_host_are_reported`.
 2. **Threshold spelling.** The check accepts a number or a product of numbers (`30 * 3600`, `108000`). It does not accept a PromQL duration literal or a division. If the implementer writes either, the check reports it. That would be a derived-assertion question, not a defect in the rule. Depends on it: the same test.
 3. **Stack skill.** The library's `python` skill was loaded. `ruff` is not installed here, so the module was checked only by running it.
 
@@ -234,22 +234,22 @@ This repository's conventions state that no suite has a shared test arrangement.
   - Stand in for: a reader of `platform/docker-compose.yml` and its node-exporter service.
   - Used by: every test in the module (`-p test_a_pending_reboot_is_alerted_on.py`).
   - Found in a test module: `test_basis_api_durable_store.py`, from which they are restated.
-  - Proposed home: none (no shared arrangement).
+  - Proposed home: none (no shared arrangement). **Disposition: kept** — no suite has a shared test arrangement (AGENTS.md, *Testing*).
 - **`alerting_rules`**, declared in the same module.
   - Stands in for: the inline `prometheus_rules` content as Prometheus loads it.
   - Used by: every rule test and discriminator.
   - Found in test modules: `test_basis_api_durable_store.py` (`alerting_rules`, without the `$$` unescaping) and `test_the_container_alert_names_a_container.py` (`rules_content`, whose `$$` unescaping is combined here).
-  - Proposed home: none.
+  - Proposed home: none. **Disposition: kept** — no suite has a shared test arrangement (AGENTS.md, *Testing*).
 - **`_expr`, `_word`, `_annotations`, `duration_seconds`, `_product`, `_promql_string`, `file_matchers`, `matcher_selects`**, declared in the same module.
   - Stand in for: a text-level reader of PromQL expressions, durations and label matchers.
   - Used by: the rule checks.
   - Found in a test module: `_expr` and `_word` in `test_basis_api_durable_store.py`, and duration helpers in `test_certificate_expiry_alerting.py` and `test_the_container_alert_names_a_container.py` (different shape). The rest were not found elsewhere.
-  - Proposed home: none.
+  - Proposed home: none. **Disposition: kept** — no suite has a shared test arrangement (AGENTS.md, *Testing*).
 - **`TestThePendingRebootChecksDiscriminate.GOOD_RULES`, `GOOD_COMMAND`, `_compose`, `_rules_with`, `_rules_without`**, declared in the same module.
   - Stand in for: a minimal platform stack built to satisfy every check, which each discriminator then falsifies on one property.
   - Used by: `TestThePendingRebootChecksDiscriminate.*`.
   - Found in a test module: the same pattern in `test_basis_api_durable_store.TestThePlatformChecksDiscriminate`.
-  - Proposed home: none.
+  - Proposed home: none. **Disposition: kept** — no suite has a shared test arrangement (AGENTS.md, *Testing*).
 
 ## Baseline
 
@@ -268,4 +268,4 @@ After this pass, full suite: 1937 tests (40 new), 6 failures, every one this mod
 ## Amended after derivation
 
 - 2026-11-30, during `build`, by operator decision: the delta scenario *A reboot pending too long raises an alert* read "naming the host". It now reads "through that host's own stack's alert channel, which identifies the host". No label available to the rule carries the host's name (design.md D4). Correspondingly, `pending_rule_offences` no longer requires a label template in `HostRebootPending`'s annotations, and its discriminator `test_annotations_naming_no_host_are_reported`, which tested only that check, is removed. No other assertion changed.
-
+- In the same amendment, after `build` review: `test_a_pending_reboot_is_alerted_on.py` gains `routing_offences`, declared locally after `test_basis_api_durable_store.routing_offences`. It checks that no child route sends `HostRebootPending`, `HostRebootMetricAbsent` or `HostRebootMetricNotWrittenSinceBoot` to a receiver other than the root one. It is asserted on the committed file by `TestThePendingRebootAlertsReachTheStacksChannel`, and its discriminators are in `TestTheRoutingCheckDiscriminates`: a diverting route is reported, and a route to the root receiver is not. Its helpers `_alertmanager_document` and `_route_names_alert` are local. **Disposition: kept** — no suite has a shared test arrangement (AGENTS.md, *Testing*). The test docstring's "naming the host" is dropped. That is not an assertion change.
