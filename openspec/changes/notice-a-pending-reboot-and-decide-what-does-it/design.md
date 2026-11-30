@@ -75,7 +75,7 @@ The residual is a path trigger that does not fire while the host is up: the metr
 
 ### D5. Ship in two work pull requests, Ansible first, with tests derived once per half
 
-If the collector flag and rules merged with the Ansible half, `platform-deploy.yml` could run before production's converge (which waits for approval). That would fire `TextfileMetricsUnreadable` and `HostRebootMetricAbsent` to Slack against a host that is merely not converged yet. The first pull request carries the `ansible/` half and the procedure. The second carries `platform/` and its `.github/tests`, and is opened once the operator confirms both hosts converged.
+If the collector flag and rules merged with the Ansible half, `platform-deploy.yml` and `host-converge.yml` would start on the same merge, and nothing orders them, so the platform could deploy against a host the converge has not reached yet. That would fire `TextfileMetricsUnreadable` and `HostRebootMetricAbsent` to Slack against a host that is merely not converged yet. The first pull request carries the `ansible/` half and the procedure. The second carries `platform/` and its `.github/tests`, and is opened once the operator confirms both hosts converged.
 
 Each half gets its own test derivation. Derived tests sit on the branch before their implementation, so platform-half tests derived up front would make PR 1's required `.github/tests` check red. The first derivation, before PR 1's implementation, covers the three `iac-host-configuration` requirements. The second, dispatched against this same committed plan after PR 1 has merged and before PR 2's implementation, covers *A Pending Host Reboot Is Alerted On*. Both write into this change's `test-plan.md`, the second appending a section of its own.
 
@@ -93,6 +93,6 @@ A short runbook: what the alert means, how to see what is pending (`cat /run/reb
 
 ## Migration Plan
 
-1. PR 1 (`ansible/`, `docs/runbook-reboot.md`): merge, then staging converges unattended and production's converge waits for approval. After both converge, check on each host that `/var/lib/host-metrics/reboot-required.prom` exists and that `/etc/apt/apt.conf.d/52unattended-upgrades-local` carries that environment's policy.
+1. PR 1 (`ansible/`, `docs/runbook-reboot.md`): merge, then both stacks converge unattended on the merge (no GitHub Environment requires a reviewer, per AGENTS.md since the trunk's `ef47a5b`). After both converge, check on each host that `/var/lib/host-metrics/reboot-required.prom` exists and that `/etc/apt/apt.conf.d/52unattended-upgrades-local` carries that environment's policy.
 2. PR 2 (`platform/`): merge after step 1 is confirmed; `platform-deploy.yml` deploys both stacks.
 3. Rollback: revert PR 2 to drop the alerts, or PR 1 to drop the policy. Reverting PR 1 leaves the drop-in on the host, since a converge removes nothing it no longer declares, so a revert also needs the file deleted or set back by the role.
