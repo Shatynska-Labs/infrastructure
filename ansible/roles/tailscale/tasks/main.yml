@@ -231,7 +231,8 @@
 # broken daemon fails loudly on `tailscale set` rather than passing green.
 #
 # `changed_when` carries the guard instead, and its limbs are in the same
-# short-circuiting order the `when:` above uses and for the same reason:
+# short-circuiting order the `tailscale_join_required` fact above uses and for
+# the same reason:
 # `from_json` is reached only once emptiness and shape have been ruled out. It
 # reports NO change only where the prefs read positively established the name
 # was already correct, so a converge that could not read the prefs reports a

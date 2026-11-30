@@ -30,7 +30,7 @@ Fixed here rather than left to the author, because both authors must agree and t
 - [x] 4.2 Run `python3 -m unittest discover --start-directory .github/tests`; confirm it passes. 1916 tests, OK.
 - [x] 4.3 From `ansible/roles/tailscale`, run each scenario with `ansible/scripts/run-molecule test -s <name>`; confirm exit 0 and `verify: Executed: Successful` for each. Then `destroy --all`. `absent-auth-key` and `empty-auth-key` each exit 0 with `verify: Executed: Successful`; `destroy --all` exit 0, no `tailscale` container left.
 - [x] 4.4 Run `openspec validate report-an-absent-tailscale-auth-key --strict`; confirm it passes.
-- [ ] 4.5 Commit, dispatch the change's code review over the committed diff, and record the verdict; fix and re-review within three rounds until it clears.
+- [x] 4.5 Commit, dispatch the change's code review over the committed diff, and record the verdict; fix and re-review within three rounds until it clears. Round 1 over `af31573..99cdb77`: CONDITIONALLY APPROVED, one MINOR (two sentences still calling the join condition a `when:`), applied.
 
 ## 5. Ship
 
