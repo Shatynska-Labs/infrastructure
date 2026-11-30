@@ -39,7 +39,7 @@ Fixed here rather than left to the author, because both authors must agree and t
 
 ## 6. Confirm and archive
 
-- [ ] 6.1 Confirm the effect with the operator: in the merged PR's `ansible-verify` run, both `tailscale` scenarios show `verify: Executed: Successful`, and the recorded failure is the named diagnostic. That is the only place the failure path can be provoked without a host off the tailnet.
-- [ ] 6.2 Bring the branch back to the freshly fetched trunk.
-- [ ] 6.3 Sweep `docs/backlog/`: delete `report-an-absent-tailscale-auth-key`; update any entry naming the `tailscale` role's lack of a scenario.
-- [ ] 6.4 Archive the change, stage the move (`git add -A`), commit the record with the backlog sweep, and open its own pull request.
+- [x] 6.1 Confirm the effect with the operator: in the merged PR's `ansible-verify` run, both `tailscale` scenarios show `verify: Executed: Successful`, and the recorded failure is the named diagnostic. That is the only place the failure path can be provoked without a host off the tailnet. Confirmed by the operator on 2026-11-30, on the evidence of `molecule (tailscale)` in run 46461325624 at PR #337's final head: `absent-auth-key` and `empty-auth-key` each `verify: Executed: Successful`, the recorded failure the named check rather than the censored join.
+- [x] 6.2 Bring the branch back to the freshly fetched trunk. Rebased onto `origin/main` at `68e40b8`; PR #337's merge `0ecd464` is in it. `iac-host-configuration`'s *A Role's Absent Required Input Is Reported by Name* is unchanged on trunk since the delta was written, including by `rename-the-requirements-that-read-narrower-than-they-are` (PR #339).
+- [x] 6.3 Sweep `docs/backlog/`: delete `report-an-absent-tailscale-auth-key`; update any entry naming the `tailscale` role's lack of a scenario. Deleted `report-an-absent-tailscale-auth-key`; `detect-host-drift-on-a-schedule` waited on this change and is unblocked (its `waits_on` and `waits_for` cleared, `re_checked` set). No other entry describes the role as having no scenario.
+- [x] 6.4 Archive the change, stage the move (`git add -A`), commit the record with the backlog sweep, and open its own pull request.
