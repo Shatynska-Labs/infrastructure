@@ -1,0 +1,193 @@
+---
+# Converges the `tailscale` role three times in one run, on a container that
+# is not on any tailnet, so the role's join WILL be attempted each time:
+#
+#   1. `unsupplied` -- tailscale_auth_key not supplied at all. The reference
+#      the THEN clause below compares against.
+#   2. `empty`      -- tailscale_auth_key: ''. What an unset shell variable in
+#      `-e tailscale_auth_key=$KEY` produces, and what the pipeline passes.
+#   3. `blank`      -- tailscale_auth_key: whitespace only, so a check that
+#      tests length without trimming is caught.
+#
+# Scenario under test, from the MODIFIED "A Role's Absent Required Input Is
+# Reported by Name" requirement (openspec/specs/iac-host-configuration/spec.md,
+# from the change report-an-absent-tailscale-auth-key):
+#
+#   "A blank value for an input the role gives no meaning to empty is not
+#    supplied"
+#     WHEN such a role is run with the input set to an empty or
+#     whitespace-only string, and the role's own contract gives an empty
+#     value no meaning, on a run where the consuming step will execute
+#     THEN the run SHALL fail with the same diagnostic as when the input was
+#     not supplied at all
+#
+# The role gives an empty key no meaning (the change's design.md Decision 2).
+#
+# WHY A THIRD, `unsupplied`, ATTEMPT
+# ----------------------------------
+# design.md Decision 4 describes two attempts. "The same diagnostic as when
+# the input was not supplied at all" is a comparison, and the absent-auth-key
+# scenario's result lives in another container that verify.yml cannot read.
+# Running the unsupplied case here too, first, makes the comparison direct.
+# Each attempt starts from the state the previous one left -- Tailscale
+# installed, tailscaled at NeedsLogin -- which is the state the join
+# condition reads, so the order does not change what the check sees.
+#
+# WHY THE block/rescue AND THE MARKER FILES ARE MANDATORY, NOT STYLISTIC
+# ----------------------------------------------------------------------
+# As hardening/absent-ssh-cidrs: converge and verify are separate playbook
+# runs, so a file on the instance is the channel; without the rescue the
+# first failure ends the converge and verify never runs; and the success
+# branch is recorded so a role that accepted a blank key fails verify.
+# `failed_no_log` is recorded from the failed task, not the result: under the
+# pinned ansible-core 2.21.3 `ansible_failed_result` inside a rescue is not
+# censored even where the console showed `censored`, so only the task's own
+# `no_log` says whether the operator saw the message. See absent-auth-key's
+# converge.yml.
+#
+# WHY EACH BLOCK CARRIES A `timeout`
+# ----------------------------------
+# Arrangement, not an assertion. Before the diagnostic exists the role
+# reaches `tailscale up --authkey=` with nothing usable, which may wait for an
+# interactive login rather than exit. The per-task bound turns that into a
+# recorded failure at a `command` action, which verify.yml rejects.
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Guard that the scenario's premise holds -- nothing else supplies the key
+      ansible.builtin.assert:
+        that:
+          - tailscale_auth_key is not defined
+        fail_msg: >-
+          tailscale_auth_key is defined for this scenario's host before any
+          attempt sets it, so the `unsupplied` attempt cannot observe the
+          not-supplied case. Something outside this scenario supplied it.
+        quiet: true
+
+    - name: Converge tailscale with the auth key not supplied at all
+      timeout: 300
+      block:
+        - name: Run the tailscale role (unsupplied)
+          ansible.builtin.include_role:
+            name: tailscale
+
+        - name: Record that the role completed without failing (unsupplied)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-unsupplied-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': '',
+                  'failed_no_log': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure (unsupplied)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-unsupplied-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string,
+                  'failed_no_log': ansible_failed_task.no_log | default('unrecorded') | string
+                } | to_nice_json
+              }}
+
+    - name: Converge tailscale with the auth key set to the empty string
+      timeout: 300
+      block:
+        - name: Run the tailscale role (empty)
+          ansible.builtin.include_role:
+            name: tailscale
+          vars:
+            tailscale_auth_key: ""
+
+        - name: Record that the role completed without failing (empty)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-empty-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': '',
+                  'failed_no_log': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure (empty)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-empty-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string,
+                  'failed_no_log': ansible_failed_task.no_log | default('unrecorded') | string
+                } | to_nice_json
+              }}
+
+    - name: Converge tailscale with the auth key set to whitespace only
+      timeout: 300
+      block:
+        - name: Run the tailscale role (blank)
+          ansible.builtin.include_role:
+            name: tailscale
+          vars:
+            tailscale_auth_key: "   "
+
+        - name: Record that the role completed without failing (blank)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-blank-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': '',
+                  'failed_no_log': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure (blank)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-blank-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string,
+                  'failed_no_log': ansible_failed_task.no_log | default('unrecorded') | string
+                } | to_nice_json
+              }}

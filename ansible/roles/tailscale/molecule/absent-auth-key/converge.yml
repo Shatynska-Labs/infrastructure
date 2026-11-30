@@ -1,0 +1,100 @@
+---
+# Converges the `tailscale` role with `tailscale_auth_key` deliberately NOT
+# supplied -- not set here, nor anywhere in this scenario's inventory -- on a
+# container that is not on any tailnet, so the role's join WILL be attempted.
+#
+# Scenario under test, from the MODIFIED "A Role's Absent Required Input Is
+# Reported by Name" requirement (openspec/specs/iac-host-configuration/spec.md,
+# from the change report-an-absent-tailscale-auth-key):
+#
+#   "An input consumed only under a condition is not supplied on a run where
+#    that condition holds"
+#     WHEN a role whose only use of an input is a step that runs because the
+#     host is not yet in the state that step establishes is run without that
+#     input supplied
+#     THEN the run SHALL fail before that step, with a message naming the
+#     input and how to supply it, rather than with whatever error --
+#     including a suppressed one -- the consuming step would raise
+#
+# WHY THE block/rescue AND THE MARKER FILE ARE MANDATORY, NOT STYLISTIC
+# ---------------------------------------------------------------------
+# Molecule runs `converge` and `verify` as two separate ansible-playbook
+# invocations, so no fact set here survives into verify.yml -- a file on the
+# instance is the channel. Without the rescue the converge exits non-zero,
+# Molecule never runs `verify`, and the scenario reports a bare converge
+# failure instead of the assertions it was written to make. The shape is
+# hardening/absent-ssh-cidrs's. The success branch is recorded too: a role
+# that converged without the key records `succeeded`, and verify.yml fails on
+# it.
+#
+# `failed_no_log` is recorded because the consuming step carries
+# `no_log: true`, so the operator's console shows its failure only as
+# `censored` -- the "suppressed" error the scenario rules out. It is read from
+# the failed TASK, not the result: measured against the pinned ansible-core
+# 2.21.3, `ansible_failed_result` inside a rescue is NOT censored (it carried
+# the join's real message while the console printed `censored`), so a
+# `censored` field recorded from it would be empty for the unfixed role too
+# and would discriminate nothing.
+#
+# WHY THE BLOCK CARRIES A `timeout`
+# ---------------------------------
+# Arrangement, not an assertion. Before the diagnostic exists, the role
+# reaches its join with no usable key; a `tailscale up` that cannot
+# authenticate may wait for an interactive login rather than exit. The
+# per-task bound turns that wait into a recorded failure (at a `command`
+# action, which verify.yml rejects) instead of a converge that never ends.
+# It is per task, and generous enough for the role's package install.
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Guard that the scenario's premise holds -- the key is not supplied
+      ansible.builtin.assert:
+        that:
+          - tailscale_auth_key is not defined
+        fail_msg: >-
+          tailscale_auth_key is defined for this scenario's host, so this
+          converge cannot observe what the role does when it is not supplied.
+          Something outside this scenario supplied it.
+        quiet: true
+
+    - name: Converge tailscale with no auth key supplied
+      timeout: 300
+      block:
+        - name: Run the tailscale role
+          ansible.builtin.include_role:
+            name: tailscale
+
+        - name: Record that the role completed without failing
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-absent-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': '',
+                  'failed_no_log': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure the unsupplied key produced
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-tailscale-absent-auth-key-outcome.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string,
+                  'failed_no_log': ansible_failed_task.no_log | default('unrecorded') | string
+                } | to_nice_json
+              }}

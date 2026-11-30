@@ -531,7 +531,7 @@ Both hosts run with no further restriction, so any tailnet member can reach eith
 |---|---|---|---|
 | `TAILSCALE_OAUTH_CLIENT_ID` | **Each** stack's GitHub Environment, infrastructure repository | The OAuth client — the same client's values in both | `platform-deploy.yml`'s deploy job and `host-converge.yml`'s converge job, both for **every** stack |
 | `TAILSCALE_OAUTH_SECRET` | Same | Same | Same |
-| The server auth key | Password manager only, no GitHub secret | The auth key | You, passing it with `-e tailscale_auth_key=…` in stage 6.3 — there is no prompt for it, and the role has no default, so omitting it fails inside `tailscale` after two roles have already changed the host. That form puts the key in your workstation's shell history, so clear it or accept it; §6.3a covers the separate exposure of running `tailscale up` by hand on the host |
+| The server auth key | Password manager only, no GitHub secret | The auth key | You, passing it with `-e tailscale_auth_key=…` in stage 6.3 — there is no prompt for it, and the role has no default, so omitting it (or passing it empty) stops the run inside `tailscale`, at a check that names `tailscale_auth_key`, after two roles have already changed the host. That form puts the key in your workstation's shell history, so clear it or accept it; §6.3a covers the separate exposure of running `tailscale up` by hand on the host |
 
 Each application repository will need the same two OAuth values in stage 8; one OAuth client can serve all of them.
 
@@ -708,7 +708,9 @@ None of that is a reason to rebuild — **correct the input and run the same com
 
 **After the bootstrap window has closed there is no public way in.** A converge that wedges `tailscaled` on an established host — or a tailnet that is down — leaves Hetzner's rescue system: in the console, the server → **Rescue** → enable rescue (Linux 64-bit), which shows a one-time root password; then **Power** → reset, and log in on the console's own terminal (**Console**, top right), which the cloud firewall does not gate. Mount the root disk (`mount /dev/sda1 /mnt`), repair what is broken — `chroot /mnt` and `systemctl` do not work there, so edit files, e.g. disable UFW with `sed -i 's/^ENABLED=yes/ENABLED=no/' /mnt/etc/ufw/ufw.conf` — and reboot out of rescue. The installed system's own console login does not help: no account on the host has a password.
 
-One failure hides its own cause, and it is the one most likely to bite on a first run. If *Bring the host onto the tailnet* fails, Ansible prints only:
+A key that was **not supplied**, or supplied empty, does not get this far: the role stops at *Fail loudly if the auth key was not supplied for a host that must join*, whose message names `tailscale_auth_key`. Add `-e tailscale_auth_key=…` and run again.
+
+One failure still hides its own cause: a key that was supplied and **rejected**. If *Bring the host onto the tailnet* fails, Ansible prints only:
 
 ```
 fatal: [<host>]: FAILED! => {"censored": "the output has been hidden due to the
@@ -729,7 +731,7 @@ tailscale status --json | grep BackendState    # "Running" once it has joined
 
 `read -rs` keeps the key out of `root`'s shell history, which is worth the extra line for a credential that is **reusable** and lives for 90 days (§5.3). Be clear about what it does not do: `--authkey="$KEY"` is expanded by the shell before `tailscale` runs, so the key is in that process's arguments and readable from `/proc/<pid>/cmdline` for as long as the command takes. On a first converge there is no unprivileged account on the host to read it — `ops_user` runs after `tailscale` — but on a re-converge of a configured host there is. This is weaker than §6.1's `curl` prompt, which never puts the token in an argument at all.
 
-The usual causes, in rough order: the key was already consumed, because it was generated single-use rather than **reusable** (§5.3); it expired; it was pasted truncated; or the tailnet policy requires a tag the key does not carry. Once `BackendState` reads `Running`, `exit` and re-run the playbook. The `tailscale up` task will skip this time: its `when:` reads that same field, which is why the check above uses `--json` rather than plain `tailscale status`.
+The usual causes, in rough order: the key was already consumed, because it was generated single-use rather than **reusable** (§5.3); it expired; it was pasted truncated; or the tailnet policy requires a tag the key does not carry. Once `BackendState` reads `Running`, `exit` and re-run the playbook. The `tailscale up` task will skip this time: its `when:` reads `tailscale_join_required`, which is decided from that same field, which is why the check above uses `--json` rather than plain `tailscale status`.
 
 ### 6.4 After the run
 
