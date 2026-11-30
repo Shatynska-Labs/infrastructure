@@ -66,6 +66,8 @@ The shared arrangement is not a question here: AGENTS.md states no suite has one
 
 AGENTS.md states that no suite has a shared test arrangement, so the dispatch named none, and every piece below is declared in `.github/tests/test_the_volume_requirement_reads_as_wide_as_it_is.py` with no home to propose (`docs/backlog/`'s `share-the-static-suites-test-arrangement` is the change that would give the suite one). Nothing was imported from another test module.
 
+**Disposition (apply):** every entry below is **kept** local. AGENTS.md records that no suite has a shared test arrangement, and creating one is a decision about the project's testing strategy, not a step of this change.
+
 | Declared name | Stands in for | Used by | Near-miss in shared arrangement | Found in test module | Proposed home |
 |---|---|---|---|---|---|
 | `CitingFileUnreadable`, `read_required` | reading a fixed committed file, failing rather than skipping when absent | every test in `TestTheRenamedRequirementIsCitedByItsNewName`; `TestTheseReadsDiscriminate.test_a_missing_file_fails_rather_than_passing` | none (no shared arrangement) | `test_basis_api_durable_store.py` (`read_required`), `test_the_requirements_read_as_wide_as_they_are.py` (`tracked_text`) | none to propose |

@@ -11,7 +11,7 @@ uncovered.
 
 Requirements traced (each cited by its capability's spec path and its name):
 
-- *Conditional Volume Creation* and *Volume Attached to Prod Server at
+- *Conditional Volume Creation* and *Volume Attached to Its Server at
   Creation* -- `openspec/specs/iac-data-volumes/spec.md`;
 - *Conditional Server Creation* -- `openspec/specs/iac-server-lifecycle/spec.md`;
 - *No Store on Any Host Holds Data Requiring Backup* --
@@ -464,7 +464,7 @@ def moved_blocks_naming_the_volume(path: Path) -> list[str]:
 
 
 class TestProductionVolumeSurvivesTheServerToggle(unittest.TestCase):
-    """*Conditional Volume Creation*, *Volume Attached to Prod Server at
+    """*Conditional Volume Creation*, *Volume Attached to Its Server at
     Creation*, *Conditional Server Creation*, and *No Store on Any Host
     Holds Data Requiring Backup*'s scenario "A store admitted under the
     fallback survives the server toggle".
