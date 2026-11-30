@@ -370,7 +370,7 @@ services:
       # alertmanager_config alone, so editing the routing tree replaces this
       # container and nothing else. Regenerate it when that config changes; the
       # static check names the correct value.
-      platform.config-checksum: "b580bcf80dfe"
+      platform.config-checksum: "fedba2e0493d"
       # The checksum above covers the config as committed; this covers the two
       # secrets it interpolates (SLACK_WEBHOOK_URL, DEADMANSWITCH_URL), which no
       # committed text moves when they are rotated. The deploy job digests them
@@ -796,7 +796,10 @@ configs:
               # CommonLabels.alertname instead, which every route's group_by
               # includes and is therefore always common; the body lists each
               # alert's own summary and description individually.
-              title: "{{ .CommonLabels.alertname }}"
+              # say-resolved-in-a-resolved-slack-alert: the title leads with
+              # .Status, so with send_resolved a resolve notice reads
+              # [RESOLVED] rather than repeating the alert it resolves.
+              title: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
               text: |-
                 {{ range .Alerts -}}
                 {{ .Annotations.summary }}
