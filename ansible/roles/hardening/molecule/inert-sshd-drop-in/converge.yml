@@ -16,6 +16,9 @@
             name: hardening
           vars:
             hardening_ssh_allowed_cidrs: []
+            # Required since notice-a-pending-reboot-and-decide-what-does-it; not this
+            # scenario's subject.
+            hardening_automatic_reboot: false
 
         - name: Record that the role completed without failing
           ansible.builtin.copy:

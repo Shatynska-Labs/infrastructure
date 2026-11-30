@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Publishes whether a reboot is pending, and since when, for the platform's
+# textfile collector. Installed by the `hardening` role; see its README and
+# openspec/specs/iac-host-configuration/spec.md, "A Pending Reboot Is Published
+# as a Host Metric".
+#
+# Two modes:
+#   (no argument)  Always replace the file. Run at boot and by the .path unit
+#                  whenever /run/reboot-required is created or rewritten. It
+#                  replaces even an identical file so the file's mtime proves
+#                  this boot's activation ran -- HostRebootMetricNotWrittenSinceBoot
+#                  reads exactly that.
+#   --converge     Replace only when the content differs or the file predates
+#                  the current boot, and print "replaced" or "unchanged" for the
+#                  converge's changed_when. Keeps a converge idempotent while
+#                  still correcting a missed trigger or a missed boot write.
+set -euo pipefail
+
+readonly marker=/run/reboot-required
+# /run is a tmpfs: a reboot clears the first observation along with the marker.
+readonly state_dir=/run/host-reboot-required-metric
+readonly first_seen_file="${state_dir}/first-seen"
+readonly out_dir=/var/lib/host-metrics
+readonly out="${out_dir}/reboot-required.prom"
+
+mode=always
+case "${1-}" in
+  "") ;;
+  --converge) mode=converge ;;
+  *)
+    printf 'usage: %s [--converge]\n' "$0" >&2
+    exit 2
+    ;;
+esac
+
+if [[ -e "$marker" ]]; then
+  # Kept across a rewritten marker, so a second update does not reset the age
+  # a pending reboot is alerted on.
+  if [[ ! -s "$first_seen_file" ]]; then
+    mkdir -p "$state_dir"
+    seen_tmp="$(mktemp "${state_dir}/first-seen.XXXXXX")"
+    date +%s >"$seen_tmp"
+    mv -f "$seen_tmp" "$first_seen_file"
+  fi
+  first_seen="$(<"$first_seen_file")"
+  content="host_reboot_required 1
+host_reboot_required_first_seen_timestamp_seconds ${first_seen}"
+else
+  # A marker removed without a reboot leaves nothing pending; forget when it was.
+  rm -f "$first_seen_file"
+  content="host_reboot_required 0"
+fi
+
+if [[ "$mode" == converge && -f "$out" ]]; then
+  btime="$(awk '$1 == "btime" { print $2 }' /proc/stat)"
+  mtime="$(stat -c %Y "$out")"
+  if [[ "$(<"$out")" == "$content" ]] && ((mtime > btime)); then
+    echo unchanged
+    exit 0
+  fi
+fi
+
+# Atomic: a name not ending in .prom, so the collector never reads it, then a
+# rename. 0644 because node-exporter runs as nobody.
+tmp="$(mktemp "${out_dir}/.reboot-required.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+printf '%s\n' "$content" >"$tmp"
+chmod 0644 "$tmp"
+mv -f "$tmp" "$out"
+trap - EXIT
+echo replaced

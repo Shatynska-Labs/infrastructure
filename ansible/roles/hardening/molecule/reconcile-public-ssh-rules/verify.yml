@@ -85,6 +85,7 @@
         name: hardening
       vars:
         hardening_ssh_allowed_cidrs: []
+        hardening_automatic_reboot: false
 
     - name: Read the UFW rules admitting SSH after the closing converge
       ansible.builtin.script: ssh_rules.py

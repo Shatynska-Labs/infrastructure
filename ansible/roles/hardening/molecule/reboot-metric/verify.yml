@@ -1,0 +1,755 @@
+---
+# Verifies "A Pending Reboot Is Published as a Host Metric" and "Host Units
+# Write Metrics Into One Shared Directory on the Root Disk"
+# (openspec/specs/iac-host-configuration/spec.md) by driving the host through
+# the events the spec names, in order. THE ORDER IS LOAD-BEARING: each section
+# starts from the state the one before it left, and the instance restart is
+# last because it clears everything /run held.
+#
+# Provenance (full classification in the change
+# notice-a-pending-reboot-and-decide-what-does-it's test-plan.md). Throughout,
+# the file path, the metric names and the unit name are DERIVED (design.md
+# D2, D3); what they are asserted to say is SPECIFIED where a section says so.
+#
+# Each "Read the metric ..." step is four tasks written out in full rather
+# than an included helper file: a scenario-local include is a controller-side
+# read that test_ci_configuration.py's Molecule-trigger check would have to be
+# edited to permit, and this pass edits no existing test. The four tasks set
+# hardening_metric_value / _first_seen ("" when the sample is absent),
+# hardening_metric_mtime and hardening_metric_mode; a sample is matched with or
+# without labels.
+#
+# ASSUMPTION (interface, named by this test author and by no artifact): the
+# hardening task that runs the writer in its converge mode registers its
+# result as `hardening_reboot_metric_converge`. "The converge SHALL report no
+# change / report a change" is about THAT task's changed status, and a register
+# is the only channel through which a play can observe one task of an included
+# role. Same device as `default`'s `hardening_ufw_install`.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs:
+      - "203.0.113.0/24"
+    hardening_automatic_reboot: false
+    hardening_metric_directory: /var/lib/host-metrics
+    hardening_metric_file: /var/lib/host-metrics/reboot-required.prom
+    hardening_marker: /run/reboot-required
+    hardening_writer_service: host-reboot-required-metric.service
+  tasks:
+    # ============================================================
+    # Starting state, and "The directory does not depend on the data volume"
+    # ============================================================
+    - name: Stat the pending-reboot marker
+      ansible.builtin.stat:
+        path: "{{ hardening_marker }}"
+      register: hardening_marker_start
+
+    - name: Assert the converge left no reboot pending, so the sections below start from "not pending"
+      ansible.builtin.assert:
+        that:
+          - not hardening_marker_start.stat.exists
+        fail_msg: >-
+          {{ hardening_marker }} exists before this verify created it. Nothing
+          in this scenario writes it before here, so every "becomes pending"
+          assertion below would be vacuous.
+
+    - name: Check whether anything is mounted at the platform data volume's path
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --mountpoint, /mnt/main]
+      register: hardening_data_volume_mount
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the platform data volume is not mounted on this instance
+      ansible.builtin.assert:
+        that:
+          - hardening_data_volume_mount.rc != 0
+        fail_msg: >-
+          Something is mounted at /mnt/main, so this scenario no longer
+          establishes "the directory does not depend on the data volume".
+          SPECIFIED precondition -- the scenario's WHEN.
+
+    - name: Read which mount holds the host-units metrics directory
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, TARGET, --target, "{{ hardening_metric_directory }}"]
+      register: hardening_metric_directory_mount
+      changed_when: false
+
+    - name: Read the metric as the converge published it -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric as the converge published it -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric as the converge published it -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric as the converge published it -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the directory and its file are present on the root filesystem with no data volume mounted
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_directory_mount.stdout | trim == "/"
+          - hardening_metric_stat_read.stat.exists
+        fail_msg: >-
+          With no data volume mounted, {{ hardening_metric_file }} exists:
+          {{ hardening_metric_stat_read.stat.exists }}; its directory is held
+          by the mount at '{{ hardening_metric_directory_mount.stdout | trim }}'.
+          SPECIFIED -- "SHALL still be present, because they are on the root
+          filesystem".
+
+    - name: Assert the converge published "no reboot pending", readable by every account
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "0"
+          - hardening_metric_first_seen == ""
+          - hardening_metric_stat_read.stat.roth
+          - hardening_metric_mode == "0644"
+        fail_msg: >-
+          After the converge, with no marker, the file publishes value
+          '{{ hardening_metric_value }}', first seen
+          '{{ hardening_metric_first_seen }}', mode {{ hardening_metric_mode }}.
+          SPECIFIED: value 0 (whether a reboot is pending) and readable by
+          others. DERIVED: no first-seen sample while 0, and mode 0644
+          (design.md D3).
+
+    # ============================================================
+    # A boot or path activation always replaces the file. DERIVED -- design.md
+    # D3; it is what makes "written since that boot" observable at all.
+    # ============================================================
+    - name: Remember the file's modification time before the writer runs
+      ansible.builtin.set_fact:
+        hardening_mtime_before_service: "{{ hardening_metric_mtime }}"
+
+    - name: Let the clock move past the recorded modification time
+      ansible.builtin.pause:
+        seconds: 2
+
+    # `restart` rather than `start`: a oneshot unit declaring
+    # RemainAfterExit= stays active and `start` would not run it again.
+    - name: Run the writer's service with the file already correct
+      ansible.builtin.command:
+        argv: [systemctl, restart, "{{ hardening_writer_service }}"]
+      changed_when: true
+
+    - name: Read the metric after the service ran -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric after the service ran -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric after the service ran -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric after the service ran -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the service rewrote the file although its content was already correct
+      ansible.builtin.assert:
+        that:
+          - (hardening_metric_mtime | float) > (hardening_mtime_before_service | float)
+          - hardening_metric_value == "0"
+        fail_msg: >-
+          {{ hardening_writer_service }} left {{ hardening_metric_file }}'s
+          modification time at {{ hardening_metric_mtime }} (before:
+          {{ hardening_mtime_before_service }}). A boot activation that skips
+          an unchanged file leaves nothing to tell a boot write that happened
+          from one that did not (design.md D3, D4).
+
+    # ============================================================
+    # "A reboot becoming pending is published". SPECIFIED.
+    # ============================================================
+    - name: Read the instance's clock before the marker appears
+      ansible.builtin.command: date +%s
+      register: hardening_before_marker
+      changed_when: false
+
+    - name: Create the pending-reboot marker the way an update does
+      ansible.builtin.shell: printf '*** System restart required ***\n' > {{ hardening_marker }}
+      changed_when: true
+
+    - name: Wait for the published metric to say a reboot is pending, with no converge and no timer
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - "{{ hardening_metric_file }}"
+      register: hardening_wait_pending
+      changed_when: false
+      until: hardening_wait_pending.stdout | trim == "1"
+      retries: 30
+      delay: 1
+
+    - name: Read the metric once the reboot is published as pending -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric once the reboot is published as pending -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric once the reboot is published as pending -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric once the reboot is published as pending -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Read the instance's clock after the metric was published
+      ansible.builtin.command: date +%s
+      register: hardening_after_marker
+      changed_when: false
+
+    - name: Assert the metric states when the pending reboot was first observed
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "1"
+          - hardening_metric_first_seen | length > 0
+          - (hardening_metric_first_seen | float) >= (hardening_before_marker.stdout | float) - 1
+          - (hardening_metric_first_seen | float) <= (hardening_after_marker.stdout | float) + 1
+        fail_msg: >-
+          With the marker created at about {{ hardening_before_marker.stdout }},
+          the file publishes value '{{ hardening_metric_value }}' and first
+          seen '{{ hardening_metric_first_seen }}'. SPECIFIED -- "with the time
+          it was first observed": a time outside
+          [{{ hardening_before_marker.stdout }}, {{ hardening_after_marker.stdout }}]
+          is not when this marker was observed.
+
+    # ============================================================
+    # "The first observation is kept while the reboot stays pending".
+    # SPECIFIED.
+    # ============================================================
+    - name: Remember the first observation and the file's modification time
+      ansible.builtin.set_fact:
+        hardening_first_seen_original: "{{ hardening_metric_first_seen }}"
+        hardening_mtime_before_rewrite: "{{ hardening_metric_mtime }}"
+
+    - name: Let the clock move past the first observation
+      ansible.builtin.pause:
+        seconds: 2
+
+    - name: Rewrite the pending-reboot marker, as a second update does
+      ansible.builtin.shell: printf '*** System restart required ***\n' > {{ hardening_marker }}
+      changed_when: true
+
+    # Without this wait the assertion below could read the file before the
+    # rewrite triggered anything, and pass having observed nothing.
+    - name: Wait for the writer to have run again on the rewritten marker
+      ansible.builtin.stat:
+        path: "{{ hardening_metric_file }}"
+        get_checksum: false
+      register: hardening_wait_rewrite
+      until: (hardening_wait_rewrite.stat.mtime | float) > (hardening_mtime_before_rewrite | float)
+      retries: 30
+      delay: 1
+
+    - name: Read the metric after the marker was rewritten -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric after the marker was rewritten -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric after the marker was rewritten -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric after the marker was rewritten -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the first observation did not move
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "1"
+          - hardening_metric_first_seen == hardening_first_seen_original
+        fail_msg: >-
+          After the marker was rewritten, first seen is
+          '{{ hardening_metric_first_seen }}', not the original
+          '{{ hardening_first_seen_original }}'. Each later update would reset
+          the age of a pending reboot, so it would never look old enough to
+          alert on.
+
+    # ============================================================
+    # "A converge corrects a metric the event trigger missed". SPECIFIED.
+    # ============================================================
+    - name: Overwrite the published metric with "not pending" while the marker is present
+      ansible.builtin.copy:
+        dest: "{{ hardening_metric_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "host_reboot_required 0\n"
+
+    - name: Read the metric the trigger is now pretending to have missed -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric the trigger is now pretending to have missed -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric the trigger is now pretending to have missed -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric the trigger is now pretending to have missed -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the fixture really left a stale "not pending"
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "0"
+        fail_msg: >-
+          The overwrite did not stick (value '{{ hardening_metric_value }}');
+          something rewrote the file, so the converge below would not be
+          correcting anything.
+
+    - name: Converge the hardening role over the stale metric
+      ansible.builtin.include_role:
+        name: hardening
+
+    - name: Read the metric after the correcting converge -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric after the correcting converge -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric after the correcting converge -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric after the correcting converge -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the converge published the pending reboot and reported a change
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "1"
+          - hardening_metric_first_seen | length > 0
+          - hardening_reboot_metric_converge is defined
+          - hardening_reboot_metric_converge is changed
+        fail_msg: >-
+          After a converge over a metric saying "not pending" with the marker
+          present, the file publishes '{{ hardening_metric_value }}' and the
+          writer task reported
+          {{ hardening_reboot_metric_converge.changed | default('NO REGISTER') }}.
+          If the register is undefined, the role's converge-mode writer task
+          is not registered under the name test-plan.md records as an
+          assumption.
+
+    - name: Assert the correcting converge kept the first observation
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_first_seen == hardening_first_seen_original
+        fail_msg: >-
+          The converge published first seen '{{ hardening_metric_first_seen }}',
+          not '{{ hardening_first_seen_original }}'. DERIVED -- consistent with
+          "The first observation is kept while the reboot stays pending"; the
+          host has not rebooted.
+
+    # ============================================================
+    # "A converge that changes nothing reports no change". SPECIFIED.
+    # (Molecule's idempotence step covers it at role level; this names the
+    # task.)
+    # ============================================================
+    - name: Remember the modification time of a correct file written since boot
+      ansible.builtin.set_fact:
+        hardening_mtime_before_noop: "{{ hardening_metric_mtime }}"
+
+    - name: Converge the hardening role over a metric that already matches
+      ansible.builtin.include_role:
+        name: hardening
+
+    - name: Read the metric after the no-op converge -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric after the no-op converge -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric after the no-op converge -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric after the no-op converge -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the converge reported no change and left the file alone
+      ansible.builtin.assert:
+        that:
+          - hardening_reboot_metric_converge is defined
+          - hardening_reboot_metric_converge is not changed
+          - (hardening_metric_mtime | float) == (hardening_mtime_before_noop | float)
+        fail_msg: >-
+          A converge over a correct file written since boot reported
+          changed={{ hardening_reboot_metric_converge.changed | default('NO REGISTER') }}
+          and moved the file's modification time from
+          {{ hardening_mtime_before_noop }} to {{ hardening_metric_mtime }}.
+          The role would never be idempotent.
+
+    # ============================================================
+    # "A converge rewrites a metric not written since the last boot".
+    # SPECIFIED.
+    # ============================================================
+    - name: Read the boot time the kernel reports
+      ansible.builtin.command:
+        argv: [awk, '$1 == "btime" { print $2 }', /proc/stat]
+      register: hardening_btime
+      changed_when: false
+
+    - name: Back-date the correct metric file to an hour before boot
+      ansible.builtin.command:
+        argv:
+          - touch
+          - -d
+          - "@{{ (hardening_btime.stdout | trim | int) - 3600 }}"
+          - "{{ hardening_metric_file }}"
+      changed_when: true
+
+    - name: Read the back-dated metric -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the back-dated metric -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the back-dated metric -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the back-dated metric -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the fixture leaves a matching file written before boot
+      ansible.builtin.assert:
+        that:
+          - (hardening_metric_mtime | float) < (hardening_btime.stdout | trim | float)
+          - hardening_metric_value == "1"
+        fail_msg: >-
+          The fixture did not leave a file matching the marker's state and
+          older than boot ({{ hardening_btime.stdout | trim }}): mtime
+          {{ hardening_metric_mtime }}, value '{{ hardening_metric_value }}'.
+
+    - name: Converge the hardening role over a metric not written since boot
+      ansible.builtin.include_role:
+        name: hardening
+
+    - name: Read the metric after the converge -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric after the converge -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric after the converge -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric after the converge -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the converge rewrote the file and reported a change
+      ansible.builtin.assert:
+        that:
+          - hardening_reboot_metric_converge is defined
+          - hardening_reboot_metric_converge is changed
+          - (hardening_metric_mtime | float) >= (hardening_btime.stdout | trim | float)
+          - hardening_metric_value == "1"
+        fail_msg: >-
+          A converge over a matching file last written before boot reported
+          changed={{ hardening_reboot_metric_converge.changed | default('NO REGISTER') }}
+          and left its modification time at {{ hardening_metric_mtime }}
+          (boot: {{ hardening_btime.stdout | trim }}). Comparing content alone
+          leaves a boot write that did not happen uncorrected.
+
+    - name: Converge the hardening role once more
+      ansible.builtin.include_role:
+        name: hardening
+
+    - name: Assert the converge after the rewrite reports no change
+      ansible.builtin.assert:
+        that:
+          - hardening_reboot_metric_converge is defined
+          - hardening_reboot_metric_converge is not changed
+        fail_msg: >-
+          The converge after the correcting rewrite reported
+          changed={{ hardening_reboot_metric_converge.changed | default('NO REGISTER') }}.
+          DERIVED -- tasks.md 3.2: a second run reports unchanged.
+
+    # ============================================================
+    # Written atomically. SPECIFIED as to "atomically" (the requirement's
+    # writer contract); DERIVED as to observing it as "no non-.prom file is
+    # left behind".
+    # ============================================================
+    - name: Find anything in the metrics directory that is not a published metric
+      ansible.builtin.find:
+        paths: "{{ hardening_metric_directory }}"
+        patterns: ["*"]
+        excludes: ["*.prom"]
+        hidden: true
+        file_type: any
+      register: hardening_metric_leftovers
+
+    - name: Assert no temporary file is left behind
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_leftovers.matched == 0
+        fail_msg: >-
+          {{ hardening_metric_leftovers.files | map(attribute='path') | list }}
+          remain in {{ hardening_metric_directory }} after the writer ran.
+
+    # ============================================================
+    # "A reboot clears it". SPECIFIED. Last, because it clears /run.
+    # ============================================================
+    - name: Assert a reboot is pending before the instance restarts, so clearing it is observable
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "1"
+        fail_msg: "The metric must say pending before the restart for the restart to clear anything."
+
+    - name: Read the instance's clock before it restarts
+      ansible.builtin.command: date +%s
+      register: hardening_before_restart
+      changed_when: false
+
+    - name: Restart the instance, standing in for a host reboot
+      ansible.builtin.command:
+        argv: [docker, restart, "{{ inventory_hostname }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Wait for the instance to come back
+      ansible.builtin.wait_for_connection:
+        timeout: 120
+
+    - name: Stat the pending-reboot marker after the restart
+      ansible.builtin.stat:
+        path: "{{ hardening_marker }}"
+      register: hardening_marker_after_restart
+
+    - name: Assert the restart cleared the marker, as a reboot clears /run
+      ansible.builtin.assert:
+        that:
+          - not hardening_marker_after_restart.stat.exists
+        fail_msg: >-
+          {{ hardening_marker }} survived the restart, so the restart is not
+          standing in for a reboot and the assertions after this would not be
+          about one. /run must be a tmpfs on this instance (molecule.yml).
+
+    - name: Wait for the boot activation to publish "not pending"
+      ansible.builtin.shell: >-
+        printf '%s %s\n'
+        "$(awk '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }' {{ hardening_metric_file }})"
+        "$(stat -c %Y {{ hardening_metric_file }})"
+      register: hardening_wait_boot
+      changed_when: false
+      until: >-
+        (hardening_wait_boot.stdout.split() | length == 2)
+        and (hardening_wait_boot.stdout.split()[0] == "0")
+        and ((hardening_wait_boot.stdout.split()[1] | int) >= (hardening_before_restart.stdout | int))
+      retries: 60
+      delay: 2
+      failed_when: false
+
+    - name: Read the metric after the restart -- value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_value_read
+      changed_when: false
+
+    - name: Read the metric after the restart -- first seen
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - /var/lib/host-metrics/reboot-required.prom
+      register: hardening_metric_first_seen_read
+      changed_when: false
+
+    - name: Read the metric after the restart -- stat
+      ansible.builtin.stat:
+        path: /var/lib/host-metrics/reboot-required.prom
+        get_checksum: false
+      register: hardening_metric_stat_read
+
+    - name: Read the metric after the restart -- record
+      ansible.builtin.set_fact:
+        hardening_metric_value: "{{ hardening_metric_value_read.stdout | trim }}"
+        hardening_metric_first_seen: "{{ hardening_metric_first_seen_read.stdout | trim }}"
+        hardening_metric_mtime: "{{ hardening_metric_stat_read.stat.mtime }}"
+        hardening_metric_mode: "{{ hardening_metric_stat_read.stat.mode }}"
+
+    - name: Assert the metric says no reboot is pending and was written since the restart
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value == "0"
+          - hardening_metric_first_seen == ""
+          - (hardening_metric_mtime | float) >= (hardening_before_restart.stdout | float)
+        fail_msg: >-
+          After the restart the file publishes '{{ hardening_metric_value }}'
+          (first seen '{{ hardening_metric_first_seen }}'), last written at
+          {{ hardening_metric_mtime }}, against a restart begun at
+          {{ hardening_before_restart.stdout }}. The writer must run at every
+          boot, not only when the marker changes.

@@ -22,6 +22,9 @@
             hardening_ssh_allowed_cidrs:
               - "203.0.113.0/24"
               - "176.104.184.7/24"
+            # Required since notice-a-pending-reboot-and-decide-what-does-it; not this
+            # scenario's subject.
+            hardening_automatic_reboot: false
 
         - name: Record that the role completed without failing
           ansible.builtin.copy:

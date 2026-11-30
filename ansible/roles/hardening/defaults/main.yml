@@ -13,6 +13,12 @@
 # is [], and both are mirrors of that environment's own terraform.tfvars).
 hardening_web_allowed_cidrs: []
 
+# hardening_automatic_reboot and hardening_automatic_reboot_time have NO
+# default, for the same reason hardening_ssh_allowed_cidrs has none: there is
+# no safe one. A default of "no" would give an environment written from
+# scratch a policy nobody chose; "yes" would schedule an outage nobody chose.
+# tasks/main.yml's second task asserts both before the role changes anything.
+
 # How stale a package index this role is willing to install from, in seconds.
 #
 # A BOUND, NOT A DISABLING. Every `apt` task below keeps `update_cache: true`:

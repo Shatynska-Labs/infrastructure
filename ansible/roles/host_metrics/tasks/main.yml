@@ -1,0 +1,21 @@
+---
+# The one directory units defined by this repository's roles write metrics
+# into, read by node-exporter's textfile collector. See
+# openspec/specs/iac-host-configuration/spec.md, "Host Units Write Metrics Into
+# One Shared Directory on the Root Disk", and this role's README.
+#
+# A FIXED PATH, deliberately not a variable: the platform's collector flag in
+# platform/docker-compose.yml names it literally, and every writer names it
+# literally, so a variable here would be a third copy that nothing keeps in
+# step with the other two.
+#
+# On the ROOT filesystem, not the data volume: the facts written here (a
+# pending reboot first of all) must stay readable when the volume fails to
+# mount, which is exactly when a host has just rebooted.
+- name: Ensure the host-units metrics directory exists
+  ansible.builtin.file:
+    path: /var/lib/host-metrics
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"

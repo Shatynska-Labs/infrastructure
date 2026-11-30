@@ -12,5 +12,11 @@
   vars:
     hardening_ssh_allowed_cidrs:
       - "203.0.113.0/24"
+    # Required since notice-a-pending-reboot-and-decide-what-does-it; not this
+    # scenario's subject.
+    hardening_automatic_reboot: false
   roles:
+    # The pending-reboot writer publishes into the directory this creates, as
+    # on a real host (ansible/playbooks/host-baseline.yml runs it first).
+    - role: host_metrics
     - role: hardening
