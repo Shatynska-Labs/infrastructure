@@ -524,11 +524,18 @@ OVERSWEPT_KEEPERS = {
     # citation. A needle that reddens on the right answer is worse than no
     # needle. The other four limbs are untouched and still carry the two shapes
     # round one of that change's review actually found.
+    #
+    # THE POSSESSIVE IN THE LOOKAHEAD was added by the change
+    # rename-the-requirements-that-read-narrower-than-they-are, for the same
+    # reason the trailing lookahead was: it named a requirement *Each Stack's
+    # Apply Runs Its Own Saved Plan*, whose Title Case citation carries
+    # "Stack's" followed by a capitalised word. "the Stack's protection rules"
+    # is still followed by a lowercase word, and is still caught.
     "the GitHub Environment": re.compile(
         r"`stack:"
         r"|\bgithub_stack\b"
         r"|\bGitHub Stacks?\b"
-        r"|(?<=[a-z,;] )Stacks?\b(?! [A-Z])"
+        r"|(?<=[a-z,;] )Stacks?\b(?!(?:'s)? [A-Z])"
     ),
     # (*) LIVE. The `environment` Terraform variable, and the label carrying
     # its value. `modules/server` builds `name = "${var.environment}-${var.name}"`,
