@@ -1,6 +1,6 @@
 services:
   traefik:
-    image: traefik:v3.7.19
+    image: traefik:v3.8.0
     restart: unless-stopped
     # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
     # its full history (28 d production, 29 d staging): production 50 MiB,
