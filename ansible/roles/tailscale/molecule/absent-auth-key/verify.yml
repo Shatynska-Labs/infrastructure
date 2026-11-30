@@ -1,0 +1,137 @@
+---
+# Verifies the outcome converge.yml recorded for a run with
+# `tailscale_auth_key` not supplied, on a host that is not on the tailnet.
+#
+# Provenance of each assertion (full classification in the change
+# report-an-absent-tailscale-auth-key's test-plan.md):
+#
+#   host is not on the tailnet      DERIVED premise guard -- the scenario's
+#                                   WHEN is "a step that runs because the host
+#                                   is not yet in the state that step
+#                                   establishes". The container reporting
+#                                   NeedsLogin is design.md's measurement, not
+#                                   spec text; without it every assertion
+#                                   below could pass or fail for a reason that
+#                                   has nothing to do with the join condition.
+#   outcome == 'failed'             SPECIFIED -- "the run SHALL fail". On its
+#                                   own it establishes nothing: the unfixed
+#                                   role fails here too, at the censored join.
+#   'assert' in failed_action       SPECIFIED -- "fail before that step ...
+#                                   rather than with whatever error ... the
+#                                   consuming step would raise". That the
+#                                   check is an `assert` action is DERIVED
+#                                   from tasks.md section 1, which fixes it.
+#   failing task has no no_log      SPECIFIED -- "including a suppressed one".
+#                                   Read from the failed task's `no_log`
+#                                   rather than a `censored` result field:
+#                                   inside a rescue the result is uncensored
+#                                   under ansible-core 2.21.3, so that field
+#                                   discriminated nothing (measured on the
+#                                   first red run; see test-plan.md).
+#   message names the input         SPECIFIED -- "a message naming the input".
+#   message contains                The clause "and how to supply it" is
+#   `-e tailscale_auth_key`         SPECIFIED; the `-e` form satisfying it is
+#                                   DERIVED from design.md Decision 3.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    tailscale_outcome_path: /var/tmp/molecule-tailscale-absent-auth-key-outcome.json
+  tasks:
+    - name: Read the instance's tailnet status
+      ansible.builtin.command:
+        argv: [tailscale, status, --json]
+      register: tailscale_verify_status
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the premise -- the instance is not on a tailnet, so the join would run
+      ansible.builtin.assert:
+        that:
+          - tailscale_verify_status.rc is defined
+          - >-
+            (tailscale_verify_status.stdout | default('') | length == 0)
+            or ((tailscale_verify_status.stdout | from_json).BackendState | default('')) != 'Running'
+        fail_msg: >-
+          The instance reports BackendState Running, so it is on a tailnet
+          and the role's join condition does not hold. This scenario
+          observes the role on a host that must join; on this instance it
+          observes nothing about that. Status output:
+          '{{ tailscale_verify_status.stdout | default('') }}'.
+        quiet: true
+
+    - name: Read the outcome converge.yml recorded
+      ansible.builtin.slurp:
+        src: "{{ tailscale_outcome_path }}"
+      register: tailscale_absent_key_outcome_raw
+
+    - name: Report the recorded outcome
+      ansible.builtin.debug:
+        var: tailscale_absent_key_outcome_raw.content | b64decode | from_json
+
+    - name: Assert the run failed rather than converging without an auth key
+      vars:
+        absent_key_outcome: "{{ tailscale_absent_key_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - absent_key_outcome.outcome == "failed"
+        fail_msg: >-
+          The tailscale role converged on a host off the tailnet without
+          tailscale_auth_key having been supplied. A host that must join
+          cannot join without a key, so the run SHALL fail.
+        success_msg: >-
+          The run failed, as required. Which failure it was is what the next
+          assertions decide -- the unfixed role fails here too.
+        quiet: true
+
+    - name: Assert the failure came from an explicit check, not from the join
+      vars:
+        absent_key_outcome: "{{ tailscale_absent_key_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - "'assert' in absent_key_outcome.failed_action"
+        fail_msg: >-
+          The run failed, but not at an explicit check -- the failing task
+          was '{{ absent_key_outcome.failed_task_name }}' (action
+          '{{ absent_key_outcome.failed_action }}'). The requirement says the
+          run SHALL fail before the consuming step, rather than with whatever
+          error that step would raise. A `command` action here is the join
+          itself failing, or timing out waiting for a login.
+        success_msg: >-
+          The failure came from an explicit check rather than from the join.
+        quiet: true
+
+    - name: Assert the failure was not the suppressed result of a no_log task
+      vars:
+        absent_key_outcome: "{{ tailscale_absent_key_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - absent_key_outcome.failed_no_log in ["False", "None"]
+        fail_msg: >-
+          The failing task's no_log was '{{ absent_key_outcome.failed_no_log }}'
+          (task '{{ absent_key_outcome.failed_task_name }}'). A task carrying
+          `no_log: true` reaches the operator only as `censored` -- the join's
+          result, and the error the requirement replaces, since it cannot
+          tell an absent key from a rejected one. A `no_log` on the
+          diagnostic itself would hide the message it exists to show.
+          'unrecorded' means the failed task exposed no `no_log` attribute,
+          which is a defect in this scenario, not in the role.
+        success_msg: >-
+          The failing task did not suppress its output, so the operator sees
+          the message.
+        quiet: true
+
+    - name: Assert the diagnostic names the input and how to supply it
+      vars:
+        absent_key_outcome: "{{ tailscale_absent_key_outcome_raw.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - "'tailscale_auth_key' in absent_key_outcome.failed_msg"
+          - "'-e tailscale_auth_key' in absent_key_outcome.failed_msg"
+        fail_msg: >-
+          The run failed at a check, but its message does not both name
+          tailscale_auth_key and say to pass it with -e tailscale_auth_key:
+          '{{ absent_key_outcome.failed_msg }}'.
+        success_msg: >-
+          The diagnostic names tailscale_auth_key and how to supply it.
+        quiet: true
