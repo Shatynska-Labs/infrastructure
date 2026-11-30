@@ -34,7 +34,7 @@ What is fixed here rather than left to the author: the label name `platform.secr
 - [x] 5.1 Run `python3 -m unittest discover --start-directory .github/tests` and confirm it passes.
 - [x] 5.2 Run `pre-commit run --all-files` and confirm it is clean, with the working tree provisioned per `AGENTS.md`.
 - [x] 5.3 Run `openspec validate make-a-rotated-secret-reach-the-running-service --strict` and confirm it passes.
-- [ ] 5.4 Commit, dispatch the change's code review over the committed diff, and record the verdict; fix and re-review within three rounds until it clears.
+- [x] 5.4 Commit, dispatch the change's code review over the committed diff, and record the verdict; fix and re-review within three rounds until it clears.
 
 ## 6. Ship
 
