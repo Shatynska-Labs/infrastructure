@@ -116,6 +116,7 @@ def hard_wraps(text: str) -> list[int]:
     in_comment = False
     previous: str | None = None  # the previous line, where it was paragraph text
     previous_was_item = False  # whether that line was a list item's first line
+    in_item_annotations = False  # whether that line was an annotation beneath an item
     content_columns: list[int] = []  # content column of each open list item
     for number in range(start, len(lines)):
         line = lines[number]
@@ -137,14 +138,20 @@ def hard_wraps(text: str) -> list[int]:
         hard_break = line.endswith("  ") or line.endswith("\\")
         opens_block = bool(FENCE.match(body) or LIST_ITEM.match(body) or BLOCK_OPENER.match(body))
         if previous is not None and not opens_block:
-            record = is_annotation(body) and (
-                is_annotation(previous)
-                or (previous_was_item and content_columns and indent >= content_columns[-1])
+            under_item = bool(
+                is_annotation(body)
+                and (
+                    in_item_annotations
+                    or (previous_was_item and content_columns and indent >= content_columns[-1])
+                )
             )
-            if not record:
+            label_run = bool(LABELLED.match(previous) and LABELLED.match(body))
+            if not (under_item or label_run):
                 found.append(number + 1)
             previous, previous_was_item = (None if hard_break else body), False
+            in_item_annotations = under_item
             continue
+        in_item_annotations = False
         while content_columns and indent < content_columns[-1]:
             content_columns.pop()
         if indent - (content_columns[-1] if content_columns else 0) >= 4:
@@ -285,6 +292,15 @@ class TestTheDetector(unittest.TestCase):
     def test_evidence_notes_beneath_a_ticked_task_are_a_record(self):
         text = "- [x] 1.1 Run the check.\n      **Performed 2026-09-15.** It passed.\n      **Also** noted.\n"
         self.assertEqual(hard_wraps(text), [])
+
+    def test_a_wrapped_bold_led_paragraph_is_flagged(self):
+        for text in (
+            "**Commits.** Prefer small commits, and\n**never** bundle them.\n",
+            "**Commits.** Prefer small commits. The rule\nIn short: commit often.\n",
+            "**Rule one.** text that\n**Rule two.** follows\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(hard_wraps(text), [2])
 
     def test_unlabelled_prose_beneath_a_task_is_flagged(self):
         self.assertEqual(hard_wraps("- 5.3, the observation.\n  because it was not reachable.\n"), [2])
