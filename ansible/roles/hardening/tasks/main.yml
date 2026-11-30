@@ -131,12 +131,14 @@
 # Reconcile: the tasks above only add, so emptying hardening_ssh_allowed_cidrs
 # would otherwise leave an old public rule in place forever, and a bootstrap's
 # run-time range would outlive the next converge that omits it. Scope is port
-# 22 only -- every allow/limit rule admitting 22/tcp, whether it names a
-# source (none reads as Anywhere, never listed), a protocol, or the ssh/OpenSSH
-# profile. Runs after the tailnet rule is added and before UFW is enabled, so a
-# converge over the tailnet never loses its own rule. `ufw show added` lists
-# rules as the commands that created them, so `ufw delete <rule>` removes both
-# the IPv4 and IPv6 halves of one.
+# 22 only: every allow/limit rule admitting 22/tcp -- a destination port, range
+# or list covering it, the ssh service or the OpenSSH profile, with or without
+# a source (none reads as Anywhere, never configured), protocol or comment.
+# filter_plugins/networks.py parses each line and puts both sides in UFW's own
+# form, which drops a single address's /32. Runs after the tailnet rule is
+# added and before UFW is enabled, so a converge over the tailnet never loses
+# its own rule. `ufw show added` lists rules as the commands that created them,
+# so `ufw delete <rule>` removes both the IPv4 and IPv6 halves of one.
 - name: Read UFW's added rules
   ansible.builtin.command: ufw show added
   register: hardening_ufw_added
@@ -145,23 +147,14 @@
 
 - name: Remove UFW rules admitting SSH from a source that is not configured
   vars:
-    # Block scalars, so YAML leaves the backslash for Jinja. Patterns avoid
-    # `\b`, which this Jinja/regex pairing did not honour.
-    hardening_ssh_rule_source: >-
-      {{ item | regex_replace('^.* from ([^ ]+) .*$', '\1')
-         if ' from ' in item else 'Anywhere' }}
-    hardening_ssh_rule_admits_ssh: >-
-      {{ (item is search(' port 22( |$)') and ' proto udp' not in item)
-         or item is search(' 22(/tcp)?$')
-         or item is search(' (OpenSSH|ssh)$') }}
-    hardening_ssh_kept_sources: "{{ hardening_ssh_allowed_cidrs + ['100.64.0.0/10'] }}"
+    hardening_ssh_rule_source: "{{ item | hardening_ufw_ssh_rule_source }}"
+    hardening_ssh_kept_sources: "{{ (hardening_ssh_allowed_cidrs + ['100.64.0.0/10']) | hardening_ufw_sources }}"
   ansible.builtin.command: "ufw delete {{ item | regex_replace('^ufw ', '') }}"
   loop: "{{ hardening_ufw_added.stdout_lines }}"
   loop_control:
     label: "{{ item }}"
   when:
-    - item is match('^ufw (allow|limit) ')
-    - hardening_ssh_rule_admits_ssh | bool
+    - hardening_ssh_rule_source | length > 0
     - hardening_ssh_rule_source not in hardening_ssh_kept_sources
   changed_when: true
 

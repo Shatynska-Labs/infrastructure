@@ -1,0 +1,15 @@
+---
+# A bootstrap from a single address. The operator writes it canonically, as
+# `/32`; UFW stores it without the prefix. The reconcile must recognise the rule
+# it has just added as configured -- otherwise it deletes it before UFW is
+# enabled, which cuts a real bootstrap off and makes every run non-idempotent.
+# Idempotence (Molecule's default sequence) is what catches that loop.
+# Found by code review of close-public-ssh-and-manage-sshd-explicitly.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs:
+      - "203.0.113.7/32"
+  roles:
+    - role: hardening
