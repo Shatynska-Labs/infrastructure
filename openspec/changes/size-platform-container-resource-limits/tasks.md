@@ -24,14 +24,19 @@
 
 ## 5. Ship
 
-- [ ] 5.1 Open the pull request; let CI run.
-- [ ] 5.2 The operator merges, approves production's platform deploy, and confirms the deploy is healthy on both hosts.
+- [x] 5.1 Open the pull request; let CI run.
+  - PR #326; every check passed (validate, ansible-verify; plan and molecule skipped, as nothing under terraform/ or ansible/ changed).
+- [x] 5.2 The operator merges, approves production's platform deploy, and confirms the deploy is healthy on both hosts.
+  - Merged 2026-11-30T13:26:58Z as `e16066e`; Platform Deploy run 46428507987 succeeded for both `deploy (main-staging)` and `deploy (main-production)`.
 
 ## 6. Confirm the effect
 
-- [ ] 6.1 On both hosts, `docker inspect` shows `HostConfig.Memory` equal to `HostConfig.MemorySwap` at the designed value on each of the eight platform containers, and every one is healthy.
-- [ ] 6.2 On staging, run a throwaway container with `--memory 64m --memory-swap 64m --restart unless-stopped`, so that its series survive an OOM kill, that holds about 60 MiB resident; `ContainerNearMemoryLimit` reaches Slack naming it after 15 minutes. Then let it allocate past 64 MiB; it is OOM-killed and restarted, `container_oom_events_total` records it, `ContainerRestartingOrOOMKilled` names it, and the host's other containers are unaffected. Remove it (`docker rm -f`); the alerts resolve.
-- [ ] 6.3 On both hosts, Prometheus shows no `ContainerNearMemoryLimit` firing for any container without a limit, and none for a platform service at steady state.
+- [x] 6.1 On both hosts, `docker inspect` shows `HostConfig.Memory` equal to `HostConfig.MemorySwap` at the designed value on each of the eight platform containers, and every one is healthy.
+  - 2026-11-30 ~13:30 UTC, both hosts: `HostConfig.Memory` equals `HostConfig.MemorySwap` at 192m/512m/64m/256m/64m/1g/64m/1g on traefik/postgres/node-exporter/cadvisor/postgres-exporter/prometheus/alertmanager/grafana; all eight are healthy with no restarts and no OOM.
+- [x] 6.2 On staging, run a throwaway container with `--memory 64m --memory-swap 64m --restart unless-stopped`, so that its series survive an OOM kill, that holds about 60 MiB resident; `ContainerNearMemoryLimit` reaches Slack naming it after 15 minutes. Then let it allocate past 64 MiB; it is OOM-killed and restarted, `container_oom_events_total` records it, `ContainerRestartingOrOOMKilled` names it, and the host's other containers are unaffected. Remove it (`docker rm -f`); the alerts resolve.
+  - 2026-11-30, main-staging. Near-limit half: a 64 MiB probe holding about 56 MiB (ratio 0.938) fired `ContainerNearMemoryLimit` naming it; the operator confirmed it in Slack at 14:29 UTC. OOM half: the probe was OOM-killed and restarted as designed, but `container_oom_events_total` stayed 0, because cAdvisor had no `/dev/kmsg` (fixed by PR #333, merged as `2d7d5ea`), and then `ContainerRestartingOrOOMKilled` still could not fire, because cAdvisor's `container_label_restartcount` started a new series at every restart (fixed by PR #336, merged as `3094e2c`). After both deployed, a 32 MiB probe OOM-killed 6 times counted 5 OOM events on one series, `ContainerRestartingOrOOMKilled` named it, and the operator confirmed the Slack message at 9:07 PM local; every other container on the host stayed healthy. The probe was removed with `docker rm -f`; Slack showed `ContainerNearMemoryLimit` resolved, and `ContainerRestartingOrOOMKilled` resolves once its 10-minute window holds no kill.
+- [x] 6.3 On both hosts, Prometheus shows no `ContainerNearMemoryLimit` firing for any container without a limit, and none for a platform service at steady state.
+  - 2026-11-30 after the probes were removed: neither host's Prometheus has `ContainerNearMemoryLimit` pending or firing for any container; only Watchdog (and on production the unrelated `TLSCertificateExpiringSoon`) is active, with staging's `ContainerRestartingOrOOMKilled` for the removed probe ageing out of its 10-minute window.
 
 ## 7. Archive
 
