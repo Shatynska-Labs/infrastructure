@@ -34,8 +34,8 @@ Fixed here rather than left to the author, because both authors must agree and t
 
 ## 5. Ship
 
-- [ ] 5.1 Open the pull request (PR #337, opened 2026-11-30); wait for the operator's confirmation that CI passed (including `molecule (tailscale)` with both scenarios), that it merged, and that the post-merge host converge is healthy on every stack.
-- [ ] 5.2 Read the post-merge converge's log: on every host, the new assert and *Bring the host onto the tailnet* both `skipping`. Report any other outcome rather than proceeding.
+- [x] 5.1 Open the pull request (PR #337, opened 2026-11-30); wait for the operator's confirmation that CI passed (including `molecule (tailscale)` with both scenarios), that it merged, and that the post-merge host converge is healthy on every stack.
+- [x] 5.2 Read the post-merge converge's log: on every host, the new assert and *Bring the host onto the tailnet* both `skipping`. Report any other outcome rather than proceeding. PR #337 merged 2026-11-30 as `0ecd464`, CI green (`molecule (tailscale)` in run 46461325624 shows `verify: Executed: Successful` for both scenarios). Its own converge, run 46463921320, failed on both stacks in `hardening` before reaching `tailscale`, from a defect `close-public-ssh-and-manage-sshd-explicitly` (PR #335) shipped; fixed by PR #340. The first converge after that fix, run 46484121061 at `c07ca21`, is green on both stacks (`failed=0`, `changed=0`), and on both hosts *Decide whether this run joins the tailnet* is `ok` while the auth-key check and *Bring the host onto the tailnet* are both `skipping`.
 
 ## 6. Confirm and archive
 
