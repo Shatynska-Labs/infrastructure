@@ -1,11 +1,11 @@
 ## 1. Record what this change leaves out
 
-- [ ] 1.1 Record the backlog entry `bound-application-container-memory`: application containers other than `basis-api` declare no memory limit (`portfolio-web` peaked at 494 MiB), which belongs in each application's repository and in `docs/onboard-an-application.md`, not in this stack.
+- [x] 1.1 Record the backlog entry `bound-application-container-memory`: application containers other than `basis-api` declare no memory limit (`portfolio-web` peaked at 494 MiB), which belongs in each application's repository and in `docs/onboard-an-application.md`, not in this stack.
 
 ## 2. Memory limits
 
-- [ ] 2.1 In `platform/docker-compose.yml`, give every service `mem_limit` and an equal `memswap_limit` at the values in `design.md`'s table: traefik 192m, postgres 512m, node-exporter 64m, cadvisor 256m, postgres-exporter 64m, prometheus 1g, alertmanager 64m, grafana 1g.
-- [ ] 2.2 Beside each pair, a comment records the observed peak it was sized from, both hosts, read on 2026-11-30, or for postgres the configuration-and-connections arithmetic and for prometheus the reason it departs from the 2× rule, and cites `openspec/specs/iac-platform-services/spec.md`'s "Shared-Stack Memory Limits Are Sized From Observation".
+- [x] 2.1 In `platform/docker-compose.yml`, give every service `mem_limit` and an equal `memswap_limit` at the values in `design.md`'s table: traefik 192m, postgres 512m, node-exporter 64m, cadvisor 256m, postgres-exporter 64m, prometheus 1g, alertmanager 64m, grafana 1g.
+- [x] 2.2 Beside each pair, a comment records the observed peak it was sized from, both hosts, read on 2026-11-30, or for postgres the configuration-and-connections arithmetic and for prometheus the reason it departs from the 2× rule, and cites `openspec/specs/iac-platform-services/spec.md`'s "Shared-Stack Memory Limits Are Sized From Observation".
 
 ## 3. Near-limit alert and dashboard
 
