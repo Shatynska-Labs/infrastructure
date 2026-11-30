@@ -5,7 +5,7 @@ The platform stack SHALL collect the host-units metrics directory through node-e
 
 #### Scenario: A reboot pending too long raises an alert
 - **WHEN** the host publishes a pending reboot first observed more than 30 hours ago
-- **THEN** an alert SHALL fire naming the host and pointing to the operator reboot procedure
+- **THEN** an alert SHALL fire through that host's own stack's alert channel, which identifies the host, and SHALL point to the operator reboot procedure
 
 #### Scenario: A reboot pending briefly raises nothing
 - **WHEN** a reboot has been pending for less than 30 hours
