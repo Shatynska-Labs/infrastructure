@@ -19,7 +19,7 @@
 - [x] 3.3 `python3 -m unittest discover --start-directory .github/tests` from the repository root passes. 1992 tests, OK.
 - [x] 3.4 `terraform test` from `terraform/modules/volume` passes. If it cannot run here, record it as not run and why. 17 passed, 0 failed.
 - [x] 3.5 `pre-commit run --all-files` exits 0. Exit 0.
-- [ ] 3.6 Commit, then review the committed diff with `ai-toolkit:change-code-reviewer`.
+- [x] 3.6 Commit, then review the committed diff with `ai-toolkit:change-code-reviewer`. Round 1: APPROVED, no findings.
 
 ## 4. Ship
 
