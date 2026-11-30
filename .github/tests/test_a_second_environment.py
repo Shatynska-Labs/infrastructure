@@ -940,7 +940,8 @@ class TestTheWriteCredentialRecordCoversEveryEnvironment(unittest.TestCase):
 
         A sentence naming an environment is an offence only if it generalises
         over none. A property of one environment may be stated as that
-        environment's (the change's tasks.md 3.2 says so); a sentence saying the
+        environment's (generalising the change's tasks.md 3.2, which said this of
+        prod's reviewer gate); a sentence saying the
         prohibition holds for every environment and one environment
         additionally has some property names that environment and passes.
         """

@@ -69,7 +69,7 @@ Add to `deploy_apps` in `ansible/inventory/host_vars/<server name>.yml` — the 
 
 `probe_public_key` is optional — omit it for an application with no database and the converge installs the deploy entry as before, with no probe entry and no probe `sudoers` rule.
 
-Open a pull request and merge it. Merging to `main` with anything under `ansible/` changed runs the gated host converge, which installs `/opt/<app>`, the forced-command `authorized_keys` line, and the `sudoers` rule that lets that key trigger `app-deploy <app>` and nothing else. Production's converge waits for your approval; nothing announces that it is waiting, so watch for it.
+Open a pull request and merge it. Merging to `main` with anything under `ansible/` changed runs the gated host converge, which installs `/opt/<app>`, the forced-command `authorized_keys` line, and the `sudoers` rule that lets that key trigger `app-deploy <app>` and nothing else. A stack whose Environment requires a reviewer waits for your approval, and nothing announces that it is waiting, so watch for it. Neither of this repository's stacks requires one, so both converge on merge.
 
 **The order matters and it only works one way round.** The entry needs a converge before the application's own deploy can authenticate, so an application repository that is ready first waits on an infrastructure pull request — never the reverse.
 
