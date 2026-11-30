@@ -90,7 +90,7 @@ The settings SHALL be written to a drop-in that takes precedence over any other 
 
 #### Scenario: The effective configuration is key-only
 - **WHEN** a host has been converged
-- **THEN** `sshd -T` SHALL report `passwordauthentication no`, `kbdinteractiveauthentication no`, `permitemptypasswords no` and `permitrootlogin without-password`
+- **THEN** `sshd -T` SHALL report `passwordauthentication no`, `kbdinteractiveauthentication no`, `permitemptypasswords no` and `permitrootlogin prohibit-password` — or `permitrootlogin without-password`, the name an older OpenSSH prints for the same value
 
 #### Scenario: An image default allowing passwords is overridden
 - **WHEN** another drop-in on the host sets `PasswordAuthentication yes`

@@ -265,7 +265,15 @@
 # The effective configuration, not the file: a drop-in sshd never reads (no
 # Include, or an earlier file setting the same keyword) would otherwise pass
 # while changing nothing. Skipped in check mode, where the drop-in may not have
-# been written yet. sshd prints prohibit-password as without-password.
+# been written yet.
+#
+# `permitrootlogin` IS PRINTED UNDER EITHER OF TWO NAMES FOR ONE VALUE, and
+# which one depends on the OpenSSH version, so both are accepted. OpenSSH 8.9
+# (Ubuntu 22.04, the Molecule image) prints `prohibit-password` as its older
+# alias `without-password`; OpenSSH 10.2 (Ubuntu resolute, both hosts) prints
+# `prohibit-password`. Expecting one spelling failed every converge on both
+# hosts while sshd was configured exactly as intended -- the scenario could not
+# see it, because its image prints the other one.
 - name: Read sshd's effective configuration
   ansible.builtin.command: /usr/sbin/sshd -T
   register: hardening_sshd_effective
@@ -276,7 +284,7 @@
 - name: Assert sshd's effective authentication settings
   ansible.builtin.assert:
     that:
-      - hardening_sshd_effective.stdout is search('(?m)^' ~ item.key ~ ' ' ~ item.value ~ '$')
+      - hardening_sshd_effective.stdout is search('(?m)^' ~ item.key ~ ' (' ~ item.value ~ ')$')
     fail_msg: >-
       sshd's effective configuration does not carry '{{ item.key }}
       {{ item.value }}' although /etc/ssh/sshd_config.d/00-hardening.conf sets
@@ -288,7 +296,7 @@
     - { key: passwordauthentication, value: "no" }
     - { key: kbdinteractiveauthentication, value: "no" }
     - { key: permitemptypasswords, value: "no" }
-    - { key: permitrootlogin, value: without-password }
+    - { key: permitrootlogin, value: prohibit-password|without-password }
   when: not ansible_check_mode
 
 # ---------------------------------------------------------------------------
