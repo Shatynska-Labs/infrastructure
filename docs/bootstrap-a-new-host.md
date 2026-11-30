@@ -172,7 +172,7 @@ You will write these into each stack's `terraform.tfvars` in stage 3. Decide the
 | `volume_size` | GB for Prometheus and Grafana state (and future logs); resizable upward only | `10` | `10` |
 | `volume_name` | Keep it identical across stacks. Names are unique per project, so a project each frees the name. It is **not** the mount path and does not have to resemble one — the on-host device is `/dev/disk/by-id/scsi-0HC_Volume_<id>` — but both stacks mounting at the same path is what lets `platform/docker-compose.yml` stay unparameterised | `main` | `main` |
 | `name` | The server's own name, which becomes its `inventory_hostname` and its tailnet machine name. **Give it the stack's own name**, which makes it differ between stacks by construction — two hosts sharing one name merge in any inventory that reads both projects, and share a single `<inventory_hostname>-prune-host-images` heartbeat check, where the live host's weekly success masks the other's dead timer | `main-production` | `main-staging` |
-| `ssh_allowed_cidrs` | The public IP ranges allowed to reach SSH. Must not be `0.0.0.0/0`. If everyone will use Tailscale, see `docs/backlog/` `close-public-ssh-and-manage-sshd-explicitly` for closing public SSH entirely | one ISP `/24` | The same |
+| `ssh_allowed_cidrs` | The public IP ranges allowed to reach SSH. Must not be `0.0.0.0/0`. **For the first apply, your own range** (a `/24` from your ISP, or your single address as `/32`): the host's first converge (§6.3) reaches it on its public address, because joining the tailnet is what that converge does. **It goes back to `[]` once the converge is in the pipeline** (§6.6), and stays empty: every caller then reaches the host over Tailscale | your ISP `/24` until §6.6, then `[]` | The same |
 | `web_allowed_cidrs` | `["0.0.0.0/0"]` for a public web host | `["0.0.0.0/0"]` | The same. Its applications take certificates and webhooks from the internet as production's do |
 
 **Secrets created in this stage:** four Hetzner tokens, held in the password manager until stage 3.
@@ -573,7 +573,7 @@ Edit `ansible/inventory/group_vars/<environment>.yml` — production's and stagi
 
 | Variable | Set to |
 |---|---|
-| `hardening_ssh_allowed_cidrs` | Exactly the `ssh_allowed_cidrs` list from **that stack's** `terraform.tfvars`. They are kept in sync by hand; a mismatch makes the host firewall block what the cloud firewall allows. |
+| `hardening_ssh_allowed_cidrs` | `[]`, always — even while `ssh_allowed_cidrs` is widened for this bootstrap. This file applies to every host in the environment, so the first converge passes your range on its command line instead (§6.3), and the next converge without it removes that rule. |
 | `hardening_web_allowed_cidrs` | Exactly `web_allowed_cidrs` from that stack's `terraform.tfvars` — `["0.0.0.0/0"]` for both stacks. |
 | `deploy_apps` | **Not in this file** — §6.1.1 below creates the file it belongs in. |
 | `ops_user_accounts` | One entry: `name: ops-<you>`, `public_key:` the `.pub` of your operator inspection key |
@@ -682,6 +682,8 @@ ansible-playbook playbooks/host-baseline.yml \
   -e tailscale_auth_key=<tskey-auth-... from stage 5>
 ```
 
+**Plus your range, on the same command line, for this one run:** add `-e '{"hardening_ssh_allowed_cidrs": ["<your range>"]}'` — exactly the network `ssh_allowed_cidrs` holds, written as UFW stores it (host bits clear: `176.104.184.0/24`, not `176.104.184.7/24`; the role refuses the latter before it changes anything). **Do not omit it.** `group_vars` says `[]`, and `hardening` enables UFW before `tailscale` has joined the host, so without it UFW admits SSH from the tailnet only — while the host is not yet on the tailnet. The run may survive on the connection it already holds; if it does not, the host is reachable only through Hetzner's rescue system (§6.3a).
+
 **`company` must be right before this run, and nothing checks it for you.** The play's `hostname` role gives the host its own name, `<company>-<inventory_hostname>`, so a clone that has not changed `company` names its host for the company it was cloned from. It reads `company` from `ansible/inventory/group_vars/all.yml`, which is the single file a clone changes (§3.1 lists it among the things to edit). The role asserts the variable by name and refuses before touching the host if it is unset, so the failure you would get is loud — but it cannot tell that the value is *someone else's company*, and a host named for the repository you cloned from is a thing you find out months later on a shell prompt. Check it now, not after the converge.
 
 **Do not add `--limit`.** The stack already selects the host set, there is nothing to narrow, and a limit filters the guard play's `localhost` out — so a run that reaches no host would exit 0 again, which is the failure the guard exists to end. `--tags` is safe — the guard is tagged `always` — with the single exception of `--skip-tags always`, which names that tag and switches the guard off.
@@ -702,7 +704,9 @@ That middle clause matters. In the case below the failing task is the *last* one
 
 None of that is a reason to rebuild — **correct the input and run the same command again.** Every role here is idempotent, so the second run reports `ok` for the work already done and carries on from where it stopped.
 
-**That assumes you can still reach the host.** `hardening` runs before `tailscale` and ends by enabling UFW, so at the moment of a tailscale failure the host answers on whatever `hardening_ssh_allowed_cidrs` allows — and the tailnet, which is the other way in, is precisely what has not come up. Both stacks here set an operator ISP range, so public SSH still gets you in. On a host configured for tailnet-only SSH, which the role permits and which is stricter than what this repository runs, a failure here would leave no way in at all, and rebuilding would be the recovery.
+**That assumes you can still reach the host.** `hardening` runs before `tailscale` and ends by enabling UFW, so at the moment of a tailscale failure the host answers on whatever `hardening_ssh_allowed_cidrs` allows — and the tailnet, which is the other way in, is precisely what has not come up. On a first converge that is the range you passed with `-e`, and the cloud firewall is still widened for it, so public SSH gets you in and re-running the same command (with the same `-e`) is the recovery.
+
+**After the bootstrap window has closed there is no public way in.** A converge that wedges `tailscaled` on an established host — or a tailnet that is down — leaves Hetzner's rescue system: in the console, the server → **Rescue** → enable rescue (Linux 64-bit), which shows a one-time root password; then **Power** → reset, and log in on the console's own terminal (**Console**, top right), which the cloud firewall does not gate. Mount the root disk (`mount /dev/sda1 /mnt`), repair what is broken — `chroot /mnt` and `systemctl` do not work there, so edit files, e.g. disable UFW with `sed -i 's/^ENABLED=yes/ENABLED=no/' /mnt/etc/ufw/ufw.conf` — and reboot out of rescue. The installed system's own console login does not help: no account on the host has a password.
 
 One failure hides its own cause, and it is the one most likely to bite on a first run. If *Bring the host onto the tailnet* fails, Ansible prints only:
 
@@ -742,6 +746,7 @@ The usual causes, in rough order: the key was already consumed, because it was g
 
    ```sh
    cd ansible
+   export HCLOUD_CONNECT_WITH=hostname   # reach it over the tailnet; once §6.6 closes public SSH, the public address no longer answers
    ansible <environment> -i inventory/<stack>.hcloud.yml \
      --private-key ~/.ssh/<company>-root \
      -m ansible.builtin.systemd_service \
@@ -775,7 +780,7 @@ The usual causes, in rough order: the key was already consumed, because it was g
 
 So the IP is the more durable of the two, and the name's advantage is only that it reads as a name. Whichever you choose, **it is not a value that maintains itself**: the rename case actually occurred — `rename-the-stacks-and-their-resources` renamed both servers and had to update this secret as a named step — and the rebuild case is `docs/runbook-rebuild.md`'s. Nothing in this repository can check it, and nothing fails until the next merge touching `platform/`, which then fails looking like a network problem. Put it in the password manager entry beside the value, so the next person changing either one knows this exists.
 
-**Check**, on each host you have converged: `sudo ufw status` as root shows default deny with 22 and the tailnet rules; `tailscale status --json` on the server reports `"BackendState": "Running"` (plain `tailscale status` prints the peer table, not that word); `systemctl list-timers` shows `prune-host-images.timer`; `/mnt/main` is mounted and holds `prometheus/` and `grafana/`, and `/etc/fstab` names that path and no other (the path matching the volume's name is a convenience; the two are independent, which is what lets a second stack in one project part them); and `hostname` returns `<company>-<stack>`, e.g. `<company>-main-production`, while `tailscale status --json` reports `Self.HostName` as the stack's name alone.
+**Check**, on each host you have converged: `sudo ufw status` as root shows default deny with 22 from `100.64.0.0/10` and from your range — the range disappears at the next converge without `-e`, which is expected; `tailscale status --json` on the server reports `"BackendState": "Running"` (plain `tailscale status` prints the peer table, not that word); `systemctl list-timers` shows `prune-host-images.timer`; `/mnt/main` is mounted and holds `prometheus/` and `grafana/`, and `/etc/fstab` names that path and no other (the path matching the volume's name is a convenience; the two are independent, which is what lets a second stack in one project part them); and `hostname` returns `<company>-<stack>`, e.g. `<company>-main-production`, while `tailscale status --json` reports `Self.HostName` as the stack's name alone.
 
 The web ports are the same on both: **each shows 80 and 443 allowed.** A host without them means its `group_vars` has drifted from its `terraform.tfvars`. That checks the mirror and not reachability: UFW never sees Traefik's published ports (`docs/backlog/`'s `say-what-the-host-firewall-actually-gates`).
 
@@ -783,6 +788,7 @@ The web ports are the same on both: **each shows 80 and 443 allowed.** A host wi
 
 ```sh
 cd ansible
+export HCLOUD_CONNECT_WITH=hostname   # over the tailnet, as above
 ansible <environment> -i inventory/<stack>.hcloud.yml \
   --private-key ~/.ssh/<company>-root \
   -m ansible.builtin.systemd_service \
@@ -854,6 +860,8 @@ gh secret set ANSIBLE_VAULT_PASSWORD --env <environment>
 **A mistyped `--env` fails loudly rather than quietly**, which is worth knowing either way: to encrypt a secret `gh` first fetches that Environment's public key from GitHub's REST API, and that request returns `404 Not Found` for an Environment that does not exist — measured against this repository on 2026-09-12. **Do not read that reassurance across to a workflow's own `environment:` key**, which behaves the other way: GitHub's documented behaviour there is to create the Environment it names, with no protection rules.
 
 Then delete the local private half, exactly as you do for the platform deploy key. Keep the Vault password in the password manager — it is still the only thing that can decrypt that stack's `group_vars`, and it is now in two places rather than one, which is the point: a second operator no longer means handing over a password and a root key.
+
+**Then close public SSH.** Once the check below has seen a pipeline converge succeed for this stack, open a pull request setting that stack's `ssh_allowed_cidrs` back to `[]`, and merge it; its apply removes the cloud firewall's SSH rule, and that pipeline converge has already removed UFW's (it runs with `group_vars`' `[]`). From now on `ssh root@<public ipv4>` times out, and every route to the host is the tailnet. Verify both: the public address times out from your workstation with Tailscale disconnected, and `ssh -i ~/.ssh/<company>-root root@<the host's tailnet name> 'ufw status'` lists 22 from `100.64.0.0/10` only. A future rebuild reopens it the same way: `docs/runbook-rebuild.md`.
 
 **Check**, on the next merge that touches `ansible/`: the run shows the diff before any approval; staging converges unattended; production's job waits. Read staging's before approving production's — that is what makes staging the rehearsal rather than a second production.
 
@@ -1152,7 +1160,7 @@ The service must expect pings at least as often as the Watchdog sends them but t
 
 What belongs here rather than there, because it is a claim about this document's own stages:
 
-**A rebuilt host's first converge is a workstation converge again**, for the same reason a new host's is — it is on no tailnet and carries no converge key until §6.3 and §6.6 have run. That is the one time `ansible-playbook` against an existing host is correct rather than a sign that stage 9 was left unfinished.
+**A rebuilt host's first converge is a workstation converge again**, for the same reason a new host's is — it is on no tailnet and carries no converge key until §6.3 and §6.6 have run. So it reopens public SSH for the same window, by the same two pull requests: widen `ssh_allowed_cidrs` before it, empty it after. That is the one time `ansible-playbook` against an existing host is correct rather than a sign that stage 9 was left unfinished.
 
 ## Appendix C. What to change for a company deployment
 
@@ -1176,7 +1184,7 @@ A copy that follows §3.1 keeps the repository name `infrastructure` and the sta
 | `company:` | `ansible/inventory/group_vars/all.yml` | the company's own short name, which becomes the first segment of every host's own name | §3.1 step 3 |
 | `ghcr_pull_username` | `ansible/inventory/group_vars/production.yml` and `staging.yml` | the account whose token pulls that company's images | §3.1 step 3 |
 | The `Documentation=` URL | `ansible/roles/image_prune/tasks/main.yml` | the company repository's URL | §3.1 step 3 |
-| Sizing, location, the operator's public key, `ssh_allowed_cidrs`, labels | both `terraform.tfvars` | that company's §1.3 decisions, its own operator key and its own address ranges | §3.1 step 4 |
+| Sizing, location, the operator's public key, `ssh_allowed_cidrs`, labels | both `terraform.tfvars` | that company's §1.3 decisions, its own operator key, and its own address range in `ssh_allowed_cidrs` for the bootstrap window only — the copy inherits `[]`, which §1.3 widens for the first apply and §6.6 empties again | §3.1 step 4 |
 | The `moved` block | `terraform/stacks/main-production/ssh_key.tf` | deleted | §3.1 step 6 |
 | `deploy_apps`, and every `public_key` and `probe_public_key` in it | `ansible/inventory/host_vars/main-production.yml` and `main-staging.yml` | **both files deleted**, and recreated at §6.1.1 | nothing |
 | The two Vault-encrypted blocks, `ghcr_pull_token` and `image_prune_heartbeat_ping_key` | `ansible/inventory/group_vars/production.yml` and `staging.yml` | the company's own values, encrypted under vault passwords of its own | §6.1, once the inherited blocks are gone |

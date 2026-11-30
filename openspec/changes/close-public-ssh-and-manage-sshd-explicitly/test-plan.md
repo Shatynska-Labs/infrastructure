@@ -120,6 +120,10 @@ Every entry is a **candidate for human confirmation**, not a conclusion. Found b
 1. `terraform/modules/server/tests/validations.tftest.hcl`, run `plan_rejects_empty_ssh_allowed_cidrs` (`terraform test -filter=tests/validations.tftest.hcl`). Superseded by: iac-safety-hardening MODIFIED *Default-Deny Network Baseline* ("An empty list of SSH source CIDRs SHALL be accepted … rather than being refused as a lockout"; scenario "No SSH sources produce no SSH rule"). Evidence: the run sets `ssh_allowed_cidrs = []` and `expect_failures = [var.ssh_allowed_cidrs]`. design.md Decision 1 and tasks.md 2.3 name it for removal. It will fail once the validation is removed.
 2. `terraform/modules/server/tests/firewall.tftest.hcl`, run `plan_ssh_rule_is_always_present`, and that file's header comment ("SSH is always allowed in"). Superseded by: the same MODIFIED requirement — the SSH rule is now conditional. Evidence: the run's name and the header claim unconditional presence; its assertion (inbound TCP/22 scoped exactly to a non-empty list) still holds under the file's non-empty `ssh_allowed_cidrs`, so this is a rename/comment candidate, not a removal (tasks.md 2.5).
 
+**Dispositions (implementation):**
+- Entry 1 — confirmed obsolete and **removed** with the validation it asserted (task 2.3); `empty_ssh_allowed_cidrs.tftest.hcl` asserts the replacement behaviour.
+- Entry 2 — confirmed stale in name only; **renamed** to `plan_ssh_rule_scoped_to_a_non_empty_list` and the header corrected, assertion unchanged (task 2.5).
+
 Examined and judged **not** obsolete (recorded so the absence of an entry is distinguishable from not having looked):
 - `firewall.tftest.hcl` `plan_no_web_rule_when_web_allowed_cidrs_is_empty` (asserts one rule) — still holds, because the file's variables give a non-empty SSH list; its error message's "should stay SSH-only" is mildly dated prose.
 - `ansible/roles/hardening/molecule/default/` — its SSH assertions use a supplied canonical list (`203.0.113.0/24`) and still hold. Its `converge.yml` header ("the variable state this repo actually runs in production today: SSH allowed from a configured CIDR") becomes untrue prose; its apt assertions name the fail2ban install as the "second" bounded apt task, which stays true in effect if the new `openssh-server` install is bounded (design.md Decision 5), though "second" may become inaccurate as a count.
@@ -144,6 +148,8 @@ The project records that no suite has a shared test arrangement (AGENTS.md, *Tes
 3. **`ssh_rules.py`** — declared twice, identically, in `ansible/roles/hardening/molecule/reconcile-public-ssh-rules/ssh_rules.py` and `ansible/roles/hardening/molecule/sshd-key-only/ssh_rules.py` (neither scenario takes it from the other). Stands in for: a reader of UFW's SSH-admitting rules from `ufw show added`. Used by: `run-molecule test -s reconcile-public-ssh-rules` (prepare + verify) and `run-molecule test -s sshd-key-only` (verify). Near-miss: none. Proposed home: none.
 4. **The block/rescue outcome-marker pattern** — declared in `inert-sshd-drop-in/converge.yml` and `non-canonical-ssh-cidr/converge.yml`. Stands in for: a channel from converge to verify. Found in: `ansible/roles/hardening/molecule/absent-ssh-cidrs/converge.yml` (a test module, copied, not imported). Proposed home: none.
 5. **The sshd fixtures** — `sshd-key-only/prepare.yml` (planted `50-cloud-init.conf`) and `inert-sshd-drop-in/prepare.yml` (`PasswordAuthentication yes` above the `Include`); **the UFW stale-rule fixture** in `reconcile-public-ssh-rules/prepare.yml`. Stand in for: an image whose sshd/UFW state the role must override. Near-miss: none. Proposed home: none.
+
+**Disposition, every entry above: kept local.** Reason: this project records no shared test arrangement in any suite (AGENTS.md, *Testing*), so there is nothing to promote into; creating one is `share-the-static-suites-test-arrangement`'s decision, not this change's.
 
 ## Baseline
 
