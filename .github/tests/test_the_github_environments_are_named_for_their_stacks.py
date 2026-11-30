@@ -124,10 +124,9 @@ from test_the_staging_github_environment_moves_first import (
 #
 # SPECIFIED. Unlike staging's name, which no scenario states, this literal is
 # written into the delta text in both forms: *Each Stack's Apply Runs Its
-# Own Saved Plan* (openspec/specs/iac-cicd-pipeline/spec.md) says "The
-# `main-production` Environment SHALL require a reviewer", and its scenario
-# "Merge does not apply immediately" says the apply job "SHALL pause and wait for
-# a required reviewer to approve the `main-production` GitHub Environment". *Each
+# Own Saved Plan* (openspec/specs/iac-cicd-pipeline/spec.md) names it in its
+# scenario "The apply waits only on its own Environment's protection rules":
+# the apply job "SHALL attach to the `main-production` GitHub Environment". *Each
 # Stack's Deploy Attaches to the Environment Its Own Declaration Names*
 # (openspec/specs/iac-platform-deploy-pipeline/spec.md) reaches it a third time,
 # though no longer by naming it: each deploy attaches to "the GitHub Environment
@@ -288,16 +287,16 @@ def deploy_gate_disagreements(
 
 # --------------------------------------------------------------------------
 # iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan
-#   -- scenario "Merge does not apply immediately"
+#   -- scenario "The apply waits only on its own Environment's protection rules"
 # --------------------------------------------------------------------------
 
 
 class TestTheProductionStackDeclaresTheEnvironmentNamedForIt(unittest.TestCase):
     """SPECIFIED -- Each Stack's Apply Runs Its Own Saved Plan
-    (openspec/specs/iac-cicd-pipeline/spec.md), scenario "Merge does not apply
-    immediately": "the apply job SHALL pause and wait for a required reviewer to
-    approve the `main-production` GitHub Environment before running
-    `terraform apply`".
+    (openspec/specs/iac-cicd-pipeline/spec.md), scenario "The apply waits only
+    on its own Environment's protection rules": "the apply job SHALL attach to
+    the `main-production` GitHub Environment and SHALL run `terraform apply`
+    once that Environment's protection rules are satisfied".
 
     Only the NAME is readable here. Whether that Environment pauses for anyone
     is a protection rule, which is a repository setting -- the requirement says
@@ -326,8 +325,8 @@ class TestTheProductionStackDeclaresTheEnvironmentNamedForIt(unittest.TestCase):
             f"GitHub Environment rather than {PRODUCTION_GITHUB_ENVIRONMENT!r}. Its "
             "apply and converge jobs attach to whatever this field names, and GitHub "
             "creates an Environment a job names rather than refusing it -- so a stale "
-            "value here is a production apply running with no required reviewer, "
-            "reported as a successful run",
+            "value here is a production apply running under protection rules and "
+            "secrets nobody configured for it, reported as a successful run",
         )
 
     def test_the_production_stacks_two_axes_no_longer_spell_one_word(self) -> None:

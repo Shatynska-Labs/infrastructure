@@ -16,7 +16,13 @@
 #
 # Whether that pauses for a human is a property of the Environment's protection
 # rules -- repository settings, which no file here can verify -- and not of the
-# workflow. `main-production` requires a reviewer.
+# workflow. Since 2026-10-11 `main-production`'s Environment requires NO
+# reviewer: one operator reads the pull request's plan before merging, so the
+# merge is the approval. What still gates an apply is the Destroy Policy Gate
+# below, a write token confined to this Environment, and a Hetzner project
+# holding this stack alone -- see "Each Stack's Apply Runs Its Own Saved Plan"
+# (openspec/specs/iac-cicd-pipeline/spec.md). Reinstating a reviewer is a
+# repository setting and changes nothing here.
 #
 # SHALL be distinct from every other stack's: two stacks naming the
 # same GitHub Environment share its WRITE token and its protection rules, so a
@@ -140,7 +146,7 @@ destroy_policy_gate: true
 # THIS FIELD IS THE ONLY THING THAT POINTS THE PLATFORM DEPLOY AT THIS STACK.
 # Which GitHub Environment that deploy attaches to is `github_environment`
 # above -- the same Environment this stack's apply and converge attach to, so
-# one set of approvers gates every kind of change to this stack.
+# one set of protection rules gates every kind of change to this stack.
 #
 # IT IS ABOUT A LAYER THAT IS NOT TERRAFORM, AND THAT IS NOT NEW HERE.
 # `target_environment` above is an Ansible group sitting beside a
@@ -159,7 +165,7 @@ destroy_policy_gate: true
 # see "A Host-Scoped Variable Lives in the Host's Own Vars File"
 # (openspec/specs/iac-host-configuration/spec.md). Left to the
 # deploy, the same disagreement surfaces as an authentication failure after
-# the tailnet join and after a human approved it.
+# the tailnet join, and after any approval the Environment requires.
 deploys_platform: true
 
 # Whether the host-configuration workflow converges this stack's host.

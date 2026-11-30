@@ -2067,7 +2067,8 @@ class TestEveryApplyIsGatedAndPerEnvironment(unittest.TestCase):
 
     def test_every_apply_job_declares_an_environment(self) -> None:
         """SPECIFIED -- "Every environment's apply job SHALL declare an
-        `environment:`", and scenario "Merge does not apply immediately". An
+        `environment:`", and scenario "The apply waits only on its own
+        Environment's protection rules". An
         apply job with no `environment:` holds a write-capable token in an
         ungated job, which is the failure Credential Scoping by Privilege
         exists to prevent -- and omitting it is how an ungated environment would

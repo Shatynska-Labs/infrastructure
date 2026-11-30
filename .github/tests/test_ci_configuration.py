@@ -2213,7 +2213,8 @@ class TestSavedPlanIsWhatGetsApplied(unittest.TestCase):
         return value
 
     def test_every_apply_job_is_gated_on_a_github_environment(self) -> None:
-        """SPECIFIED -- scenarios "Merge does not apply immediately" and "Apply
+        """SPECIFIED -- scenarios "The apply waits only on its own Environment's
+        protection rules" and "Apply
         credentials are inaccessible before approval", read over the shape the
         delta states: "Every environment's apply job SHALL declare an
         `environment:`", resolved from that environment's own declaration rather
@@ -11562,9 +11563,10 @@ class TestEveryScheduledWorkflowReportsItsOwnLiveness(unittest.TestCase):
                 self.assertIsNone(
                     job.get("environment"),
                     f"{path.name}'s reporting job {key!r} declares "
-                    f"environment {job.get('environment')!r}. The `production` "
-                    "Environment is gated on required-reviewer approval, and an alarm "
-                    "that waits for a human to approve its own delivery is not an alarm",
+                    f"environment {job.get('environment')!r}. A job attached to an "
+                    "Environment waits on its protection rules, which may require a "
+                    "reviewer, and an alarm that could wait for a human to approve its "
+                    "own delivery is not an alarm",
                 )
 
     def test_the_reporting_job_reads_a_repository_scoped_secret(self) -> None:

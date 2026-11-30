@@ -124,7 +124,7 @@ server_enabled = false
 
 Merging applies immediately: `main-staging`'s GitHub Environment requires no reviewer, and its `pipeline.yml` sets `destroy_policy_gate: false`.
 
-**On `main-production` both of those are different.** Its Environment requires a reviewer, so the apply waits; and its destroy-policy gate applies, so **the pull request must carry the `destroy-override` label before it is merged** — the gate reads the labels of the merged pull request, and a label added afterwards does nothing for a run already going. Its server also carries `delete_protection` and `backups`, which must be considered before either is toggled.
+**On `main-production` one of those is different.** Its Environment requires no reviewer either, so merging applies immediately there too; but its destroy-policy gate applies, so **the pull request must carry the `destroy-override` label before it is merged** — the gate reads the labels of the merged pull request, and a label added afterwards does nothing for a run already going. Its server also carries `delete_protection` and `backups`, which must be considered before either is toggled.
 
 ## 4. Recreate the server
 
@@ -409,7 +409,7 @@ Performed against `main-staging` by the `server_enabled` toggle route, from the 
 
 **What the rehearsal found beyond the sequence, before anything was destroyed.** Three live defects, none of which any check in this repository could have reached, because all three lived in per-stack GitHub Environment secrets that no committed file can see: both hosts pinged one dead-man's-switch check, so production's liveness alarm was masked; both posted alerts through one webhook into one channel in the **staging** workspace, so production's alerts had never reached the Slack its operator watches; and a rotated secret does not reach its container on a deploy, which is why the first two survived being fixed until the config block was edited. The first two are fixed. The third is `docs/backlog/` `make-a-rotated-secret-reach-its-inline-config`.
 
-**What the duration does and does not say.** Fifty-seven minutes is one operator on one stack with this document in front of them. It is not the number for an unrehearsed rebuild, and it is not production's: production has a reviewer on both applies, a `destroy-override` label to apply before merging, delete protection to clear, and an application whose durable data no backup covers.
+**What the duration does and does not say.** Fifty-seven minutes is one operator on one stack with this document in front of them. It is not the number for an unrehearsed rebuild, and it is not production's: production has a `destroy-override` label to apply before merging, delete protection to clear, and an application whose durable data no backup covers.
 
 ### How this record is written
 

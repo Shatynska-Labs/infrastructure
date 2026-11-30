@@ -1158,7 +1158,7 @@ class TestThePlanAndApplyGroupsAreSeparate(ApplyWorkflowMixin, unittest.TestCase
         that it contends with nothing".
 
         A pull-request plan placed in the apply group would queue behind a
-        production apply awaiting its reviewer; a drift plan placed there would
+        production apply awaiting its Environment's protection rules; a drift plan placed there would
         do the same nightly, and `-lock=false` -- which
         `test_environment_agnostic_pipeline.TestDriftDetectionIsPerEnvironment
         .test_the_drift_plan_does_not_take_the_state_lock` asserts -- would buy

@@ -267,7 +267,7 @@ All of these are in Settings on github.com, or via `gh`.
 
 1. **Environments, two of them.** Settings → Environments → New environment, twice:
 
-   - **`main-production`** — add the protection rule **Required reviewers** and name at least one person. For a company, this person should not be the only person who opens pull requests; the Environment approval is the human gate every production change passes through.
+   - **`main-production`** — add the protection rule **Required reviewers** and name at least one person. For a company, this person should not be the only person who opens pull requests; the Environment approval is the human gate every production change passes through. The repository this guide was written from runs its own stacks with no required reviewer, because it has one operator: the pull request the operator reads before merging is the review, and a second approval of the same diff by the same person adds nothing (*Each Stack's Apply Runs Its Own Saved Plan*, `openspec/specs/iac-cicd-pipeline/spec.md`). That reasoning needs one person, so it does not carry over to a company.
    - **`main-staging`** — add **no** protection rules at all. Its apply runs on merge, without a human.
 
    The names must match what each stack's `pipeline.yml` declares (step 5 of 3.1), and they must differ from each other: two stacks naming one GitHub Environment would share its write token and its protection rules, so the ungated one would hold the reviewed one's credential. Discovery fails the pipeline, naming both, if they ever collide.
@@ -956,7 +956,7 @@ One more secret belongs to this stage and is **not** in the table above, because
 |---|---|---|
 | `HEARTBEAT_PING_KEY` | **Repository** secret — Settings → Secrets and variables → Actions, *not* the `main-production` Environment | The project ping key stage 6.1 created and put into Ansible Vault, unchanged |
 
-Scoping it to the `main-production` Environment would break it: a job reading an Environment secret waits on required-reviewer approval, and an alarm that waits for a human to approve its own delivery is not an alarm. The scheduled workflows read it with no `environment:` declared, and they turn red naming it if it is absent.
+Scoping it to the `main-production` Environment would break it: a job reading an Environment secret waits on that Environment's protection rules, which may require a reviewer, and an alarm that waits for a human to approve its own delivery is not an alarm. The scheduled workflows read it with no `environment:` declared, and they turn red naming it if it is absent.
 
 ### 7.4 Deploy
 
@@ -1110,7 +1110,7 @@ gh run watch <run-id>                                     # the id from the line
 
 **After a leak, a rotation is not the whole response for Grafana.** Login sessions opened with the old password stay valid after it (measured 2026-11-30), until Grafana expires them. Force them out: Grafana → Administration → Users → `admin` → Sessions → *Force logout from all devices*.
 
-`HEARTBEAT_PING_KEY` is a **repository** secret, never an Environment one: a job reading a `main-production` Environment secret waits on required-reviewer approval, and an alarm that waits for a human to approve its own delivery is not an alarm. The same value goes into Ansible Vault for the host's prune unit.
+`HEARTBEAT_PING_KEY` is a **repository** secret, never an Environment one: a job reading a `main-production` Environment secret waits on that Environment's protection rules, which may require a reviewer, and an alarm that waits for a human to approve its own delivery is not an alarm. The same value goes into Ansible Vault for the host's prune unit.
 
 The checks it addresses, and the settings each needs at the observer. A check comes into existence at its job's first ping and carries the vendor's default period until it is corrected here — so read these back once each check exists, and again after any rebuild:
 

@@ -42,9 +42,9 @@ provider "hcloud" {
   #
   #   - the apply job, which declares `environment: main-staging`, resolves
   #     that Environment's Read & Write token. That Environment requires no
-  #     reviewer, so this is the one apply in this repository that reaches
-  #     Hetzner without a human. What bounds it is the project boundary, not
-  #     a gate: this token can destroy staging's project and can touch
+  #     reviewer, so this apply, like production's, reaches Hetzner with no
+  #     human pause after the merge. What bounds it is the project boundary,
+  #     not a gate: this token can destroy staging's project and can touch
   #     nothing in prod's (see the Each Stack Has a Dedicated Hetzner
   #     Cloud Project requirement, openspec/specs/iac-state-management/spec.md);
   #   - every other CI job declares no `environment:` and resolves a
