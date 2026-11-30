@@ -40,6 +40,7 @@
     platform_data_volume_fixture_loop_base: "{{ lookup('env', 'INFRA_WORKTREE_LOOP_BASE') }}"
     platform_data_volume_fixture_loop_minor: "{{ platform_data_volume_fixture_loop_base | int + 4 }}"
     platform_data_volume_device: /dev/loop{{ platform_data_volume_fixture_loop_minor }}
+    platform_data_volume_backing_file: /root/platform-data-volume-refusal-backing.img
     platform_data_volume_mount_path: /mnt/main
     platform_data_volume_exact_outcome_path: /var/tmp/molecule-in-force-exact-outcome.json
     platform_data_volume_trailing_outcome_path: /var/tmp/molecule-in-force-trailing-outcome.json
@@ -151,23 +152,59 @@
     # mount itself with its /etc/fstab entry. A role whose declaration check
     # sits after the mount task passes every assertion above and fails these.
     # ============================================================
+    # The filesystem read below is only evidence if it reads the device
+    # prepare.yml associated. The minor is redeclared by hand in prepare,
+    # converge and here, so a drifted offset in this file would probe an
+    # unassociated minor, get blkid's "found nothing" and pass having read
+    # nothing. Confirming the association's backing file closes that, whatever
+    # the offset says.
+    - name: Read what the fixture's device is associated with
+      ansible.builtin.command: losetup --noheadings --output BACK-FILE {{ platform_data_volume_device }}
+      register: platform_data_volume_loop_holder
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the device read is the one prepare.yml associated
+      ansible.builtin.assert:
+        that:
+          - platform_data_volume_loop_holder.rc == 0
+          - platform_data_volume_loop_holder.stdout | trim == platform_data_volume_backing_file
+        fail_msg: >-
+          {{ platform_data_volume_device }} is not associated with this
+          scenario's backing file {{ platform_data_volume_backing_file }}
+          (association read rc {{ platform_data_volume_loop_holder.rc }}:
+          '{{ platform_data_volume_loop_holder.stdout | trim }}'). The minor
+          verify.yml derives has drifted from prepare.yml's, or the
+          association was lost, so the filesystem read below would not be
+          reading the fixture.
+        success_msg: >-
+          The device is the fixture prepare.yml associated.
+        quiet: true
+
     - name: Read any filesystem the fixture's device now carries
       ansible.builtin.command: blkid {{ platform_data_volume_device }}
       register: platform_data_volume_blkid
       changed_when: false
       failed_when: false
 
+    # `rc == 2`, NOT `rc != 0`: blkid exits 1 on a usage error, so "anything
+    # non-zero" accepts a probe that never happened. Measured in the pinned
+    # image -- unformatted 2, formatted 0, usage error 1 -- as prepare.yml's
+    # premise check reads it. rc 2's other meaning, an absent device, is ruled
+    # out by the association assertion above.
     - name: Assert no filesystem was created on the device
       ansible.builtin.assert:
         that:
-          - platform_data_volume_blkid.rc != 0
+          - platform_data_volume_blkid.rc == 2
         fail_msg: >-
-          The fixture's device now carries a filesystem
-          ('{{ platform_data_volume_blkid.stdout }}'), so the role's format
-          task ran before it refused. That task is the first one that changes
-          the host, and the requirement puts the refusal in front of it: a
-          refusal arriving later is a partial application, not a refusal to
-          proceed.
+          blkid returned rc {{ platform_data_volume_blkid.rc }}
+          ('{{ platform_data_volume_blkid.stdout }}{{ platform_data_volume_blkid.stderr }}')
+          where only 2 means "looked, found nothing". rc 0 means the device
+          now carries a filesystem, so the role's format task ran before it
+          refused -- that task is the first one that changes the host, and the
+          requirement puts the refusal in front of it: a refusal arriving later
+          is a partial application, not a refusal to proceed. Any other code
+          means the probe did not run, which is no evidence either way.
         success_msg: >-
           The device is still unformatted, so the format task never ran.
         quiet: true
