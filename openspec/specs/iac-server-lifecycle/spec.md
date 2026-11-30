@@ -4,33 +4,6 @@ Lets a stack's server be decommissioned and later recreated by toggling a single
 
 ## Requirements
 
-### Requirement: Conditional Prod Server Creation
-The `main-production` stack SHALL expose a boolean variable that controls whether the server module creates any resources, independent of the rest of that server's configuration (sizing, image, location, network CIDRs).
-
-Configuration values SHALL remain declared in the stack's variables and non-secret tfvars regardless of the toggle's current value, so re-enabling the server requires changing only the toggle, not restoring deleted configuration.
-
-Other resources MAY be coupled to a stack's server toggle where their own configuration makes them unable to exist without the server — `main-staging`'s `main` volume, coupled to `main-staging`'s toggle, has no location of its own and therefore exists only while its server does. `main-production` has no such resource today. A resource holding a store admitted under *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) SHALL NOT be coupled to it: `main-production`'s `main` volume declares its own location and is detached, not destroyed, when the server is disabled (`iac-data-volumes`, *Conditional Prod Volume Creation*).
-
-#### Scenario: Toggle enabled creates the server
-- **WHEN** the `main-production` stack's server-enabled variable is `true`
-- **THEN** `terraform plan` SHALL show the server, its firewall, and their configuration exactly as declared
-
-#### Scenario: Toggle disabled creates nothing
-- **WHEN** the `main-production` stack's server-enabled variable is `false`
-- **THEN** `terraform plan` SHALL show no server or firewall resources, and any previously-created ones SHALL be planned for destruction
-
-#### Scenario: Toggle disabled also removes resources coupled to the server
-- **WHEN** the `main-production` stack's server-enabled variable is `false`
-- **THEN** `terraform plan` SHALL also show any resource that has no independent location or existence apart from the server planned for destruction, not left dangling or erroring for want of the server it depends on — a scenario with no subject in `main-production` while it has no such resource
-
-#### Scenario: Toggle disabled keeps the production volume
-- **WHEN** the `main-production` stack's server-enabled variable is `false` and its volume-enabled variable is `true`
-- **THEN** `terraform plan` SHALL plan the server's destruction and SHALL NOT plan the `main` volume's destruction or replacement
-
-#### Scenario: Re-enabling requires no lost configuration
-- **WHEN** the server-enabled variable is changed back from `false` to `true`
-- **THEN** the server SHALL be planned for creation using the same sizing, image, location, network configuration, and SSH key already present in the stack, with no additional values needing to be reconstructed and no additional resources needing to be re-imported, and a kept volume SHALL be planned for attachment to it
-
 ### Requirement: Infrastructure Predating Terraform Stays Under Continuous Management, Decoupled From Ephemeral Resources
 Infrastructure that was adopted into Terraform management via `import` after already existing outside Terraform, and whose real-world lifecycle is independent of any single conditionally-created resource, SHALL remain under continuous Terraform management at a stable address — not destroyed, and not repeatedly detached and re-imported — regardless of how many times the conditionally-created resource that references it is toggled on or off.
 
@@ -66,7 +39,7 @@ A rebuild silences the host's own reporters while it runs, so the document SHALL
 
 **Every check a host of this repository reports to SHALL have its intended period and grace recorded in one place in this repository, and the rebuild sequence SHALL cite that place rather than copy the values into itself.** The distinction from the single-account rule above is the kind of content: a *sequence* is followed step by step and must be in front of its reader, while a register of settings is looked up and verified against, and a copied lookup is what goes stale. A check whose intended settings are recorded nowhere cannot be verified after a rebuild at all, so recording them is part of satisfying this requirement rather than a precondition of it.
 
-For the stores the rebuilt host held, the document SHALL state which contents come back and which do not, deriving that from *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) rather than restating its classification, and SHALL name any store that requirement records as unmet — a store whose loss a rebuild makes real is the one fact a rebuild's operator most needs before starting, and the one no green run will report.
+For the stores the rebuilt host held, the document SHALL state which contents come back and which do not, deriving that from *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) rather than restating its classification, and SHALL name any store that requirement records as unmet — a store whose loss a rebuild makes real is the one fact a rebuild's operator most needs before starting, and the one no green run will report.
 
 #### Scenario: A host has to be rebuilt
 
@@ -128,4 +101,31 @@ For the stores the rebuilt host held, the document SHALL state which contents co
 
 - **WHEN** a store on the host being rebuilt holds contents that a rebuild does not restore
 - **THEN** the document SHALL say so before the step that destroys the server
-- **AND** where *No Store on This Host Holds Data Requiring Backup* records a store as unmet on that stack, the document SHALL name that store and that stack rather than describing the host as fully recoverable
+- **AND** where *No Store on Any Host Holds Data Requiring Backup* records a store as unmet on that stack, the document SHALL name that store and that stack rather than describing the host as fully recoverable
+
+### Requirement: Conditional Server Creation
+Every stack SHALL expose a boolean variable that controls whether its server module creates any resources, independent of the rest of that server's configuration (sizing, image, location, network CIDRs). `main-production` and `main-staging` each do.
+
+Configuration values SHALL remain declared in the stack's variables and non-secret tfvars regardless of the toggle's current value, so re-enabling the server requires changing only the toggle, not restoring deleted configuration.
+
+Other resources MAY be coupled to a stack's server toggle where their own configuration makes them unable to exist without the server — `main-staging`'s `main` volume, coupled to `main-staging`'s toggle, has no location of its own and therefore exists only while its server does. `main-production` has no such resource today. A resource holding a store admitted under *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) SHALL NOT be coupled to it: `main-production`'s `main` volume declares its own location and is detached, not destroyed, when the server is disabled (`iac-data-volumes`, *Conditional Volume Creation*).
+
+#### Scenario: Toggle enabled creates the server
+- **WHEN** a stack's server-enabled variable is `true`
+- **THEN** `terraform plan` SHALL show the server, its firewall, and their configuration exactly as declared
+
+#### Scenario: Toggle disabled creates nothing
+- **WHEN** a stack's server-enabled variable is `false`
+- **THEN** `terraform plan` SHALL show no server or firewall resources, and any previously-created ones SHALL be planned for destruction
+
+#### Scenario: Toggle disabled also removes resources coupled to the server
+- **WHEN** a stack's server-enabled variable is `false`
+- **THEN** `terraform plan` SHALL also show any resource that has no independent location or existence apart from the server planned for destruction, not left dangling or erroring for want of the server it depends on — `main-staging`'s `main` volume today, and nothing in `main-production`
+
+#### Scenario: Toggle disabled keeps the production volume
+- **WHEN** the `main-production` stack's server-enabled variable is `false` and its volume-enabled variable is `true`
+- **THEN** `terraform plan` SHALL plan the server's destruction and SHALL NOT plan the `main` volume's destruction or replacement
+
+#### Scenario: Re-enabling requires no lost configuration
+- **WHEN** the server-enabled variable is changed back from `false` to `true`
+- **THEN** the server SHALL be planned for creation using the same sizing, image, location, network configuration, and SSH key already present in the stack, with no additional values needing to be reconstructed and no additional resources needing to be re-imported, and a kept volume SHALL be planned for attachment to it

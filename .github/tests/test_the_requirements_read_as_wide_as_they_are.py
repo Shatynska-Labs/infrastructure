@@ -413,19 +413,14 @@ class TestTheReplacedRequirementsAreCitedByTheirNewNames(unittest.TestCase):
 # 4. The retired scenario title
 #
 # DERIVED. Scenario titles are outside the retired-requirement sweep, so nothing
-# else reads this one. The two backlog entries this change closes at archive
-# are excused by their own paths: tasks.md 3.1 and 4.3 leave them as they are
-# until the archive deletes them, and a work pull request must be able to pass
-# with them present. Once they are deleted the excuse matches no file.
+# else reads this one. Only this module is excused, since it names the title
+# in order to forbid it. The two backlog entries the change closed were
+# excused until its archive deleted them.
 # --------------------------------------------------------------------------
 
 RETIRED_SCENARIO_TITLE = "Merge does not apply immediately"
 OPENSPEC_PREFIX = "openspec/"
-TITLE_EXCUSED: tuple[str, ...] = (
-    THIS_MODULE,
-    "docs/backlog/rename-the-requirements-that-read-narrower-than-they-are.md",
-    "docs/backlog/say-production-is-no-longer-reviewer-gated.md",
-)
+TITLE_EXCUSED: tuple[str, ...] = (THIS_MODULE,)
 
 
 def title_citations(
