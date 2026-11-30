@@ -20,7 +20,9 @@ structure requires a line break is exempt:
   breaks and setext underlines, link reference definitions;
 - a run of `Label: value` lines, one fact per line. That is a record rather than
   a wrapped paragraph -- `docs/runbook-rebuild.md`'s rehearsal record is
-  written that way, and so is a test plan's `Task 1.1:` list.
+  written that way, and so is a test plan's `Task 1.1:` list;
+- annotation lines directly beneath a list item: `Reason:` under a task not
+  performed, `**Performed ...**` under a ticked one (see `hard_wraps`).
 
 A list item's text is paragraph text like any other. A line continuing it, at
 column 0 or at the item's content column, is a wrap; so is a wrapped paragraph
@@ -32,7 +34,7 @@ Every committed `.md` file except two sets:
 
 - `openspec/changes/archive/`. An archived record is not rewritten for style
   (AGENTS.md: an archived record is corrected only to make it say what actually
-  happened), and seven archived files predate this check and carry wraps. A
+  happened), and archived files that predate this check carry wraps. A
   live change's files are read while it is live; text added in the commit that
   archives it is not.
 - The OpenSpec tool's generated files under `.claude/`. `openspec update`
@@ -80,12 +82,27 @@ LIST_ITEM = re.compile(r"^(?P<marker>(?:[-*+]|\d{1,9}[.)])[ \t]+)(?P<text>\S.*)$
 LABELLED = re.compile(r"^\*{0,2}[A-Z][A-Za-z0-9 .'-]{0,30}\*{0,2}:(?:\s|$)")
 
 
+def is_annotation(line: str) -> bool:
+    """A `Label: value` line, or one led by bold text: a record's field, or a
+    note annotating the list item above it."""
+    return bool(LABELLED.match(line)) or line.startswith("**")
+
+
 def hard_wraps(text: str) -> list[int]:
     """The 1-based numbers of lines continuing a hard-wrapped paragraph.
 
     A list item's text is paragraph text, and so is a line indented to that
     item's content column (short of code depth, four further columns): a
     wrapped item, or a wrapped paragraph inside one, is flagged like any other.
+    A line continuing paragraph text at any other indent, tabs included, is a
+    lazy continuation and is flagged too.
+
+    One shape is a record, not a wrap: a list item followed directly by
+    annotation lines -- each a `Label: value` line or one led by bold text --
+    indented to at least its content column. That is AGENTS.md's disclosure
+    form for work not performed (the task as an item, `Reason:` beneath it),
+    and the form a `tasks.md` records evidence in (a ticked task, a
+    `**Performed ...**` note beneath it).
     """
     lines = text.split("\n")
     start = 0
@@ -98,6 +115,7 @@ def hard_wraps(text: str) -> list[int]:
     fence: str | None = None
     in_comment = False
     previous: str | None = None  # the previous line, where it was paragraph text
+    previous_was_item = False  # whether that line was a list item's first line
     content_columns: list[int] = []  # content column of each open list item
     for number in range(start, len(lines)):
         line = lines[number]
@@ -105,18 +123,10 @@ def hard_wraps(text: str) -> list[int]:
             in_comment = "-->" not in line
             previous = None
             continue
-        opened = FENCE.match(line)
         if fence is not None:
-            if opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence):
+            closed = FENCE.match(line)
+            if closed and closed.group(1)[0] == fence[0] and len(closed.group(1)) >= len(fence):
                 fence = None
-            previous = None
-            continue
-        if opened:
-            fence = opened.group(1)
-            previous = None
-            continue
-        if line.lstrip().startswith("<!--") and "-->" not in line:
-            in_comment = True
             previous = None
             continue
         if not line.strip():
@@ -124,28 +134,43 @@ def hard_wraps(text: str) -> list[int]:
             continue
         indent = len(line) - len(line.lstrip())
         body = line[indent:]
-        while content_columns and indent < content_columns[-1] and (indent > 0 or previous is None):
-            content_columns.pop()
-        if indent and not content_columns:
-            previous = None  # indented code outside any list
+        hard_break = line.endswith("  ") or line.endswith("\\")
+        opens_block = bool(FENCE.match(body) or LIST_ITEM.match(body) or BLOCK_OPENER.match(body))
+        if previous is not None and not opens_block:
+            record = is_annotation(body) and (
+                is_annotation(previous)
+                or (previous_was_item and content_columns and indent >= content_columns[-1])
+            )
+            if not record:
+                found.append(number + 1)
+            previous, previous_was_item = (None if hard_break else body), False
             continue
-        if content_columns and indent >= content_columns[-1] + 4:
-            previous = None  # indented code inside a list item
+        while content_columns and indent < content_columns[-1]:
+            content_columns.pop()
+        if indent - (content_columns[-1] if content_columns else 0) >= 4:
+            previous = None  # indented code, at top level or inside a list item
+            continue
+        opened = FENCE.match(body)
+        if opened:
+            fence = opened.group(1)
+            previous = None
+            continue
+        if body.startswith("<!--") and "-->" not in body:
+            in_comment = True
+            previous = None
             continue
         item = LIST_ITEM.match(body)
         if item:
             content_columns.append(indent + len(item.group("marker")))
-            body = item.group("text")
-            text_line = None if BLOCK_OPENER.match(body) else body
+            text = item.group("text")
+            text_line = None if BLOCK_OPENER.match(text) else text
         elif BLOCK_OPENER.match(body):
             previous = None
             continue
         else:
-            if previous is not None and not (LABELLED.match(previous) and LABELLED.match(body)):
-                found.append(number + 1)
             text_line = body
-        hard_break = line.endswith("  ") or line.endswith("\\")
         previous = None if hard_break else text_line
+        previous_was_item = bool(item)
     return found
 
 
@@ -242,6 +267,31 @@ class TestTheDetector(unittest.TestCase):
 
     def test_a_wrapped_paragraph_inside_a_list_item_is_flagged(self):
         self.assertEqual(hard_wraps("- item\n\n  para one\n  para two\n"), [4])
+
+    def test_a_continuation_at_another_indent_is_flagged(self):
+        for text in (
+            "1. text that\n  wraps\n",
+            "10. text that\n   wraps\n",
+            "- text that\n wraps\n",
+            "- item\n\twraps\n",
+            "- item that\n      wraps\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(hard_wraps(text), [2])
+
+    def test_a_disclosure_reason_beneath_its_task_is_a_record(self):
+        self.assertEqual(hard_wraps("- 5.3, the observation.\n  Reason: it was not reachable.\n"), [])
+
+    def test_evidence_notes_beneath_a_ticked_task_are_a_record(self):
+        text = "- [x] 1.1 Run the check.\n      **Performed 2026-09-15.** It passed.\n      **Also** noted.\n"
+        self.assertEqual(hard_wraps(text), [])
+
+    def test_unlabelled_prose_beneath_a_task_is_flagged(self):
+        self.assertEqual(hard_wraps("- 5.3, the observation.\n  because it was not reachable.\n"), [2])
+
+    def test_a_fence_shown_in_indented_code_opens_nothing(self):
+        self.assertEqual(hard_wraps("    ```\n    code\n\nProse one\nprose two\n"), [5])
+        self.assertEqual(hard_wraps("- item\n\n      ```\n      code\n\nProse one\nprose two\n"), [7])
 
     def test_a_paragraph_after_a_list_starts_fresh(self):
         self.assertEqual(hard_wraps("- item\n\nNext paragraph.\n"), [])
