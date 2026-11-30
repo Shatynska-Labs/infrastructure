@@ -82,6 +82,8 @@ The search was bounded to `.github/tests/*.py`; no earlier `test-plan.md` was su
 
 ## Missing shared arrangement
 
+**Disposition (apply, 2026-11-30): every entry below is kept local.** Reason: AGENTS.md records that no suite has a shared test arrangement, and creating one is a decision about the project's testing strategy, which `share-the-static-suites-test-arrangement` in `docs/backlog/` carries, not a step of this change.
+
 AGENTS.md states that no suite has a shared test arrangement, so every piece below is declared in `.github/tests/test_the_requirements_read_as_wide_as_they_are.py` and has no proposed home; `apply` keeps each with that reason (`docs/backlog/`'s `share-the-static-suites-test-arrangement` is the change that would give one). None was imported from another test module.
 
 | Declared name | Stands in for | Used by | Near-miss in shared arrangement | Found in test module | Proposed home |
