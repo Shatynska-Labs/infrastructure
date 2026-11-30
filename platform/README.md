@@ -155,7 +155,7 @@ See `add-platform-monitoring`'s design.md for the full rationale — network pla
 
 You do not have to compute the value. The `.github/tests` suite recomputes it, fails the pull request when it disagrees, and names the value the label should hold — so this is a paste. Expect the edit to replace that service on the next deploy; that is the point. `apply-shipped-config-on-deploy`'s design.md carries the algorithm and the reasoning.
 
-One thing the label does **not** cover: a value the config interpolates from `.env`, such as Alertmanager's Slack webhook. Rotating that secret changes nothing the checksum can see, so the container is not replaced and keeps the old value — force a replacement by hand when you rotate one. `docs/backlog/` `verify-at-deploy-time-that-what-shipped-is-what-runs` covers closing this properly.
+A value the config interpolates from `.env`, such as Alertmanager's Slack webhook, is not covered by this label — a rotation moves no committed text. A second label, `platform.secret-digest`, covers it: the deploy job digests those values into `.env`, so a rotated one replaces that service and no other. A service whose inline config starts interpolating a new variable needs that variable added to the digest in the deploy workflow's render step; the `.github/tests` suite fails the pull request until it is.
 
 ### One manual step per stack: postgres-exporter's monitoring role
 
