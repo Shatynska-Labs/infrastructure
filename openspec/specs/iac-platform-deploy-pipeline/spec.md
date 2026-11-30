@@ -169,9 +169,11 @@ Where the runtime decides whether to replace a container by comparing a digest o
 
 Satisfying this by replacing every service on every deploy SHALL NOT be used, because it would replace stateful services whose configuration did not change.
 
-"Embedded configuration" here means the configuration **as committed**. Where a value inside it is interpolated at deploy time from outside the repository — a secret rendered into the deploy environment, say — this requirement does not reach it: the committed text is unchanged when such a value is rotated, so no property derived from the committed text can move. Changing a secret that an embedded configuration interpolates therefore does NOT cause the service to be replaced, and the running container keeps the previous value until something else replaces it.
+"Embedded configuration" in the paragraphs above means the configuration **as committed**. A value inside it that is interpolated at deploy time from outside the repository — a secret rendered into the deploy environment — moves no committed text when it is rotated, so no property derived from the committed text can move. **Such values SHALL be covered separately.** For each service whose embedded configuration interpolates a value from outside the repository, the service definition SHALL carry a property the runtime's digest covers, computed by the deploy job at deploy time from exactly the values that service's embedded configuration interpolates, which changes whenever any of those values changes and does not change when none of them does, nor when a value only another service interpolates changes. A rotated value therefore replaces the service that interpolates it, and only that service.
 
-**What this requirement establishes, and what it does not.** It makes a change to the committed configuration visible to the comparison that decides replacement, which is what was absent. It does NOT establish that a deploy reporting success has applied everything it shipped: a container can fail to be replaced for reasons no property of the definition can express, an interpolated value can change with no committed text moving, and nothing here compares a running container against the definition after the deploy. That confirmation is a strictly wider guarantee, it is not implied by this requirement, and it is not to be read as discharged by it.
+That property SHALL NOT carry any of the values it is computed from, nor any form of them from which a value could practically be recovered, and the deploy job SHALL NOT print it.
+
+**What this requirement establishes, and what it does not.** It makes a change to the committed configuration, and a change to a value that configuration interpolates, visible to the comparison that decides replacement. It does NOT establish that a deploy reporting success has applied everything it shipped: a container can fail to be replaced for reasons no property of the definition can express, and nothing here compares a running container against the definition after the deploy. That confirmation is a strictly wider guarantee, it is not implied by this requirement, and it is not to be read as discharged by it.
 
 #### Scenario: A configuration-only change reaches the running service
 - **WHEN** a deploy ships a change confined to a service's embedded configuration and to the property this requirement obliges, with no change to that service's image or runtime properties
@@ -184,6 +186,22 @@ Satisfying this by replacing every service on every deploy SHALL NOT be used, be
 #### Scenario: A stale marker fails before it reaches a deploy
 - **WHEN** embedded configuration is edited and the property this requirement obliges is maintained in the stack definition rather than computed at deploy time, and that property is not updated to match
 - **THEN** that discrepancy SHALL fail a check that blocks the pull request, rather than being discovered as a deploy that reports success and changes nothing
+
+#### Scenario: A rotated value interpolated into embedded configuration reaches the running service
+- **WHEN** a deploy renders a new value for a secret that a service's embedded configuration interpolates, with no committed change
+- **THEN** that service's definition SHALL differ from the one its running container carries, so that the runtime replaces the container and the new value reaches it
+
+#### Scenario: A deploy rotating no interpolated value replaces nothing on that account
+- **WHEN** a deploy renders the same values as the previous deploy, with no committed change
+- **THEN** no service's deploy-time property SHALL differ from the one its running container carries
+
+#### Scenario: Every interpolated value is covered
+- **WHEN** the stack definition and the deploy workflow's committed text are read
+- **THEN** every service whose mounted embedded configuration interpolates a value SHALL carry the deploy-time property, the deploy job SHALL compute it from exactly the names that service's configuration interpolates, and no service whose configuration interpolates nothing SHALL carry it
+
+#### Scenario: The deploy-time property discloses no value
+- **WHEN** the deploy workflow's committed text is read
+- **THEN** the property SHALL be written through the single escaping point *Platform Secrets Rendered from CI at Deploy Time* requires, computed by a one-way digest of the values, and no line SHALL print it
 
 ### Requirement: Each Stack's Deploy Attaches to the Environment Its Own Declaration Names
 The shared platform stack SHALL be deployed to every stack whose own committed pipeline declaration opts in, and to no other. Each such stack SHALL be deployed by a job of its own, attached to the GitHub Environment **that stack's** declaration names — the same Environment that stack's Terraform apply and host converge attach to.
