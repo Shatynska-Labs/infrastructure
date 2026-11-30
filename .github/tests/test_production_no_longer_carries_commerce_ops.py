@@ -2,7 +2,7 @@
 
 Derived from the delta specification of the OpenSpec change
 `remove-commerce-ops-from-production` -- one MODIFIED requirement, *No Store on
-This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`)
+Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`)
 -- by an author other than whoever implements the change, and before any of
 its implementation existed. The delta's path is not written here: a change's
 artifacts move when it is archived, so this repository's citation convention is
@@ -315,7 +315,7 @@ class TestTheProductionHostVarsNoLongerAuthoriseCommerceOps(unittest.TestCase):
 class TestNoDocumentStillPlacesCommerceOpsOnProduction(unittest.TestCase):
     """DERIVED -- design.md Decision 5: "A sentence stating a present fact about
     `commerce-ops` on production changes." With the divergence deleted from
-    *No Store on This Host Holds Data Requiring Backup*, each of these restates
+    *No Store on Any Host Holds Data Requiring Backup*, each of these restates
     a store the requirement no longer records, and *A Host's Rebuild Procedure
     Is Recorded, and Its Rehearsal State With It*
     (`openspec/specs/iac-server-lifecycle/spec.md`) derives the runbook's

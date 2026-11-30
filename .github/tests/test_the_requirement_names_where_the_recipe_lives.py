@@ -482,7 +482,7 @@ def requirement_fixture(document: str | None, extra: str = "") -> str:
 ### Requirement: {REQUIREMENT_NAME}
 The platform stack SHALL run one shared PostgreSQL instance.
 
-**One divergence is stated rather than hidden, as of 2026-09-13.** The mechanism is tracked in `docs/backlog.md` as `automate-per-application-database-provisioning`; durable data is governed by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`).
+**One divergence is stated rather than hidden, as of 2026-09-13.** The mechanism is tracked in `docs/backlog.md` as `automate-per-application-database-provisioning`; durable data is governed by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`).
 
 How a database and its role are provisioned SHALL be automated. {naming}{extra}
 

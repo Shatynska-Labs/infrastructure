@@ -34,7 +34,7 @@ module "server" {
 
 module "volume" {
   # The volume survives the server toggle: it holds basis-api's store,
-  # admitted under *No Store on This Host Holds Data Requiring Backup*
+  # admitted under *No Store on Any Host Holds Data Requiring Backup*
   # (openspec/specs/iac-safety-hardening/spec.md), and a toggle that
   # destroyed it would discard what that store's backups exist to recover.
   # So its count reads volume_enabled alone, and with the server disabled it

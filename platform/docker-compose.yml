@@ -329,7 +329,7 @@ services:
       # Editing either config below means regenerating this. The static check in
       # .github/tests fails the pull request and names the value it should hold,
       # so this is a paste rather than a calculation.
-      platform.config-checksum: "9e37de8bfcb7"
+      platform.config-checksum: "b33741009644"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -676,7 +676,7 @@ configs:
                 description: "Traefik is publishing no certificate expiry carrying a cn label, or at least one certificate has lost it, so TLSCertificateExpiringSoon is watching nothing or cannot name what it watches."
 
             # record-basis-api-durable-store: backup age of a store admitted
-            # under the backup fallback of *No Store on This Host Holds Data
+            # under the backup fallback of *No Store on Any Host Holds Data
             # Requiring Backup*. The application writes, into its own
             # /mnt/main/applications/<app>/metrics, one pair per kind of
             # backup -- backup_last_success_timestamp_seconds{store, kind} and

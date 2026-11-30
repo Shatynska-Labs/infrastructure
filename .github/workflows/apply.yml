@@ -2,8 +2,8 @@ name: Terraform Apply
 
 # Runs on merge to main. Split into two jobs per stack in one run so the
 # approving reviewer sees the exact diff before approving, rather than approving
-# a not-yet-computed run. This is the workflow the Gated Production Apply
-# Applies the Reviewed Plan requirement governs; that requirement now governs
+# a not-yet-computed run. This is the workflow the Each Stack's Apply
+# Runs Its Own Saved Plan requirement governs; that requirement now governs
 # EVERY stack's apply, and its name reads narrower than its content --
 # docs/backlog/ `rename-the-requirements-that-read-narrower-than-they-are` is the rename, deliberately not taken here.
 #
@@ -704,7 +704,7 @@ jobs:
   # condition — so a row that failed for any reason, its own destroy-policy gate
   # included, never reached the upload and is absent here. That ordering is what
   # makes "an artifact exists" mean "every check in that plan job passed"; the
-  # Gated Production Apply Applies the Reviewed Plan requirement obliges it
+  # Each Stack's Apply Runs Its Own Saved Plan requirement obliges it
   # rather than leaving it to the order of a file.
   planned:
     name: planned

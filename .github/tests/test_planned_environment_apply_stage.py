@@ -12,7 +12,7 @@ and the artifact in prose instead.
 Two requirements of `iac-cicd-pipeline` are the subject, and only the sentences
 this revisit ADDED to them:
 
-- *Gated Production Apply Applies the Reviewed Plan* — that an environment is
+- *Each Stack's Apply Runs Its Own Saved Plan* — that an environment is
   applied only where its own plan was produced, that an environment whose plan
   failed does not prevent another being applied, that an environment counts as
   having produced a saved plan only where every check its plan job performs has
@@ -301,13 +301,13 @@ class ApplyWorkflowMixin:
 
 
 # --------------------------------------------------------------------------
-# iac-cicd-pipeline / Gated Production Apply Applies the Reviewed Plan
+# iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan
 # (MODIFIED — the sentences this revisit added)
 # --------------------------------------------------------------------------
 
 
 class TestTheApplyStageRunsOverThePlanned(ApplyWorkflowMixin, unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan.
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan.
 
     "An environment SHALL be applied only where its own plan was produced, and
     an environment whose plan failed SHALL NOT prevent any other environment
@@ -786,7 +786,7 @@ class PlannedSetHarnessMixin(ApplyWorkflowMixin):
 class TestThePlannedSetResolutionIsRunRatherThanRead(
     PlannedSetHarnessMixin, unittest.TestCase
 ):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan --
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan --
     the fail-closed shape of the planned-set resolution, executed.
 
     Reading establishes that a resolution exists; running establishes that it
@@ -932,7 +932,7 @@ class TestThePlannedSetResolutionIsRunRatherThanRead(
 class TestASavedPlanIsPublishedOnlyAfterItsOwnChecksPassed(
     ApplyWorkflowMixin, unittest.TestCase
 ):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan --
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan --
     "An environment counts as having produced a saved plan only where every
     check its plan job performs has passed."
 
@@ -1191,7 +1191,7 @@ class TestThePlanAndApplyGroupsAreSeparate(ApplyWorkflowMixin, unittest.TestCase
 class TestThePlannedSetIsNeverResolvedFromAPartialListing(
     PlannedSetHarnessMixin, unittest.TestCase
 ):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan --
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan --
     "Where the set can be neither read as a valid set nor read as an explicit
     empty one, the workflow SHALL fail with a message identifying that
     resolution as the cause."

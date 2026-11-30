@@ -11,7 +11,7 @@ convention is to name the change and the artifact in prose instead.
 The change modifies three requirements, and each is form-dependent in a
 different way:
 
-* *No Store on This Host Holds Data Requiring Backup*
+* *No Store on Any Host Holds Data Requiring Backup*
   (`openspec/specs/iac-safety-hardening/spec.md`) identifies the shared
   instance's store by name in its classification table, and that name moves.
 * *A Destructive Window on the Shared Instance Is Announced to the Applications
@@ -423,7 +423,7 @@ class TestTheInventoryCreatesTheDirectoryTheStackBinds(unittest.TestCase):
     SHALL already exist under that mount, with the ownership that service
     requires. A bind source no inventory entry creates cannot satisfy that.
 
-    The store is also the first row of iac-safety-hardening's *No Store on This
+    The store is also the first row of iac-safety-hardening's *No Store on Any
     Host Holds Data Requiring Backup* table, which identifies it by location --
     so a stack binding a location the inventory does not create makes that row
     name a store the host does not have.
@@ -1281,7 +1281,7 @@ def exemptions_naming_no_occurrence(
 
 
 class TestNoCommittedFileStillNamesTheSupersededStore(unittest.TestCase):
-    """SPECIFIED by iac-safety-hardening / *No Store on This Host Holds Data
+    """SPECIFIED by iac-safety-hardening / *No Store on Any Host Holds Data
     Requiring Backup*, scenario "A classified store moves between the host's
     disks": "the table SHALL name it at the location it then occupies, so that
     no row names a store the host no longer has". A committed file naming a

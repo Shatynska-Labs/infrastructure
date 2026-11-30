@@ -123,8 +123,8 @@ from test_the_staging_github_environment_moves_first import (
 # What the production stack is expected to declare
 #
 # SPECIFIED. Unlike staging's name, which no scenario states, this literal is
-# written into the delta text in both forms: *Gated Production Apply Applies the
-# Reviewed Plan* (openspec/specs/iac-cicd-pipeline/spec.md) says "The
+# written into the delta text in both forms: *Each Stack's Apply Runs Its
+# Own Saved Plan* (openspec/specs/iac-cicd-pipeline/spec.md) says "The
 # `main-production` Environment SHALL require a reviewer", and its scenario
 # "Merge does not apply immediately" says the apply job "SHALL pause and wait for
 # a required reviewer to approve the `main-production` GitHub Environment". *Each
@@ -287,13 +287,13 @@ def deploy_gate_disagreements(
 
 
 # --------------------------------------------------------------------------
-# iac-cicd-pipeline / Gated Production Apply Applies the Reviewed Plan
+# iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan
 #   -- scenario "Merge does not apply immediately"
 # --------------------------------------------------------------------------
 
 
 class TestTheProductionStackDeclaresTheEnvironmentNamedForIt(unittest.TestCase):
-    """SPECIFIED -- Gated Production Apply Applies the Reviewed Plan
+    """SPECIFIED -- Each Stack's Apply Runs Its Own Saved Plan
     (openspec/specs/iac-cicd-pipeline/spec.md), scenario "Merge does not apply
     immediately": "the apply job SHALL pause and wait for a required reviewer to
     approve the `main-production` GitHub Environment before running

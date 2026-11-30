@@ -962,7 +962,7 @@ class TestNoWorkflowNamesAnEnvironment(unittest.TestCase):
 
     Matched CASE-SENSITIVELY, over the workflow with its whole-line comments
     stripped. Requirement names are cited from these workflows' comments and one
-    of them is *Gated Production Apply Applies the Reviewed Plan*: a
+    of them is *Each Stack's Apply Runs Its Own Saved Plan*: a
     case-insensitive sweep would read the word `Production` in that citation as
     a workflow naming an environment, and the repair would be to stop citing the
     requirement -- which that change's tasks.md requires the workflows to keep
@@ -2040,12 +2040,12 @@ class TestTheApplyJobEstablishesItResolvedItsOwnWriteToken(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
-# iac-cicd-pipeline / Gated Production Apply Applies the Reviewed Plan
+# iac-cicd-pipeline / Each Stack's Apply Runs Its Own Saved Plan
 # --------------------------------------------------------------------------
 
 
 class TestEveryApplyIsGatedAndPerEnvironment(unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan.
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan.
 
     `test_ci_configuration.TestSavedPlanIsWhatGetsApplied` locates the apply
     job by `environment == "production"`, a literal this change removes from
@@ -2189,7 +2189,7 @@ class TestEveryApplyIsGatedAndPerEnvironment(unittest.TestCase):
 
 
 class TestTheAffectedEnvironmentSetIsResolvedFailClosed(unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan --
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan --
     "The set of affected environments SHALL be resolved fail-closed", and Pull
     Request Plan Visibility -- "Where the set of affected environments cannot be
     resolved, the workflow SHALL fail rather than resolve it to the empty set".
@@ -2318,7 +2318,7 @@ class TestTheAffectedEnvironmentSetIsResolvedFailClosed(unittest.TestCase):
 
 
 class TestTheApplyWorkflowStillRaisesNoApprovalForNonInfrastructure(unittest.TestCase):
-    """MODIFIED requirement: Gated Production Apply Applies the Reviewed Plan --
+    """MODIFIED requirement: Each Stack's Apply Runs Its Own Saved Plan --
     the workflow-level path filter, carried through unchanged.
 
     `test_ci_configuration.TestApplyWorkflowTriggerIsPathFiltered` asserts the
@@ -2984,8 +2984,8 @@ STAGING_ROW = {
 
 
 class TestTheAffectedEnvironmentMappingIsRunRatherThanRead(unittest.TestCase):
-    """MODIFIED requirements: Pull Request Plan Visibility; Gated Production
-    Apply Applies the Reviewed Plan.
+    """MODIFIED requirements: Pull Request Plan Visibility; Each Stack's
+    Apply Runs Its Own Saved Plan.
 
     "a change under `terraform/modules/` affects every environment, and a change
     under `terraform/stacks/<name>/` affects only that environment."
