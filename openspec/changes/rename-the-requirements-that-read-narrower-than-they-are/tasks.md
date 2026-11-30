@@ -25,7 +25,7 @@
 - [x] 4.2 `python3 -m unittest discover --start-directory .github/tests` from the repository root. 1807 tests, OK.
 - [x] 4.3 Run the sweep's own reader over the tracked tree with the four retired names given explicitly. It reads wrapped lines, which `git grep` does not: `python3 -c` importing `retired_name_offences`, `decoded`, `_live_names` from `test_the_retired_requirement_names_are_gone` and `tracked_files` from `test_ci_configuration`, with `sys.path` set to `.github/tests`. Pass `names=` the four retired names and `live=` the live names plus the four replacements. Pass the retired scenario title "Merge does not apply immediately" as a fifth name, and leave it out of `live`, so the reader also catches it where it is wrapped (as in `test_the_github_environments_are_named_for_their_stacks.py`). The only offences allowed are in the two backlog entries this change closes at archive. Record the output here. 12 offences, all allowed: 8 in the two closing backlog entries, and 4 in `test_the_requirements_read_as_wide_as_they_are.py`, the derived test that names the retired scenario title in order to forbid it.
 - [x] 4.4 `pre-commit run --all-files` with the Galaxy role installed in this working tree. Exit 0.
-- [ ] 4.5 Commit, then review the committed diff with `ai-toolkit:change-code-reviewer`.
+- [x] 4.5 Commit, then review the committed diff with `ai-toolkit:change-code-reviewer`. Round 1: FIX REQUIRED (1 MAJOR: three texts still had production waiting for a reviewer; 3 MINOR wording). All applied as one-sentence edits; no re-review dispatched, as the fixes were not substantial.
 
 ## 5. Ship
 
