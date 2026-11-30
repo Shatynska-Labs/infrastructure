@@ -36,6 +36,14 @@ the stack's `.tf` files. Any other right-hand side -- an expression, a
 reference -- is refused by name rather than guessed at, since a guess could
 make a disagreement pass.
 
+WHY IT IMPORTS FROM SIBLING TEST MODULES
+----------------------------------------
+The readers of `pipeline.yml` and its two fields are imported rather than
+copied, kept so until `share-the-static-suites-test-arrangement` gives this
+suite a shared arrangement. A local copy of `converge_value` or
+`platform_opt_in` would go on reading a field the modules that own it had
+stopped reading, which is a worse coupling than the import.
+
 Runner:
 
     python3 -m unittest discover --start-directory .github/tests
