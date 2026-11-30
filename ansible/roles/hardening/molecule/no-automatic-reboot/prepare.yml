@@ -1,0 +1,30 @@
+---
+# Two independent arrangements, made before the role first runs:
+#
+# 1. unattended-upgrades NOT installed -- the other host state named by
+#    "Updates are enabled whatever the image shipped" (`automatic-reboot`
+#    holds installed-but-disabled). The pinned image ships without it
+#    (observed 2026-11-30); purging makes that a precondition of this
+#    scenario rather than a property of the image.
+# 2. The pending-reboot marker present -- "A converge on a host already
+#    pending publishes it". It is written with the content
+#    update-notifier-common's hook writes, though only its presence is
+#    specified. /run is a tmpfs on this instance, as on a real host; nothing
+#    clears it between prepare and converge.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Make sure unattended-upgrades is not installed
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: absent
+        purge: true
+
+    - name: Create the pending-reboot marker before the first converge
+      ansible.builtin.copy:
+        dest: /run/reboot-required
+        owner: root
+        group: root
+        mode: "0644"
+        content: "*** System restart required ***\n"

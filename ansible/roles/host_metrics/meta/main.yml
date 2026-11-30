@@ -1,0 +1,21 @@
+---
+# `galaxy_info` exists only to give this role a resolvable fully-qualified
+# name: Molecule's bundled ansible-compat resolves an FQRN for any role
+# carrying a meta/main.yml before it will install it locally (see
+# ansible/roles/image_prune/meta/main.yml). Not a step towards publishing it.
+galaxy_info:
+  namespace: company
+  role_name: host_metrics
+  author: company
+  description: >-
+    Creates the one directory host units write metrics into for the
+    platform's textfile collector.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+
+dependencies: []

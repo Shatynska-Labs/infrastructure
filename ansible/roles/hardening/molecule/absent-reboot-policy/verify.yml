@@ -1,0 +1,152 @@
+---
+# Verifies the outcomes converge.yml recorded for each absent or malformed
+# reboot policy, and -- separately -- that the host was not changed by any of
+# them.
+#
+# Provenance of each assertion (full classification in the change
+# notice-a-pending-reboot-and-decide-what-does-it's test-plan.md):
+#
+#   outcome == 'failed'               SPECIFIED for no-policy ("it SHALL fail");
+#                                     DERIVED for no-time and malformed-time
+#                                     (design.md D1).
+#   'assert' in failed_action         SPECIFIED -- "naming that input ... per
+#                                     A Role's Absent Required Input Is
+#                                     Reported by Name", which forbids an
+#                                     undefined-variable or type error raised
+#                                     by a consuming task.
+#   message names the input           SPECIFIED for no-policy
+#                                     (hardening_automatic_reboot); DERIVED for
+#                                     the other two (hardening_automatic_reboot_time).
+#                                     The variable NAMES are design.md D1's.
+#   message names where it is set     SPECIFIED that it says how to supply it;
+#   (ansible/inventory/group_vars/)   DERIVED that this directory is the answer
+#                                     -- each environment declares it there
+#                                     (tasks.md 2.3).
+#   ufw not installed                 SPECIFIED -- "before changing anything on
+#                                     the host". ufw is the role's first
+#                                     host-changing package today; the pinned
+#                                     image ships none (absent-ssh-cidrs
+#                                     records this).
+#   52unattended-upgrades-local       SPECIFIED as to "changing anything";
+#   absent                            DERIVED as to the path (design.md D1).
+#   no writer script installed        SPECIFIED as to "changing anything";
+#                                     DERIVED as to the path (design.md D3).
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    hardening_policy_cases:
+      - case: no-policy
+        input: hardening_automatic_reboot
+      - case: no-time
+        input: hardening_automatic_reboot_time
+      - case: malformed-time
+        input: hardening_automatic_reboot_time
+  tasks:
+    - name: Read the outcome each policy case recorded
+      ansible.builtin.slurp:
+        src: "/var/tmp/molecule-absent-reboot-policy-{{ item.case }}.json"
+      register: hardening_policy_outcomes_raw
+      loop: "{{ hardening_policy_cases }}"
+      loop_control:
+        label: "{{ item.case }}"
+
+    - name: Report the recorded outcomes
+      ansible.builtin.debug:
+        msg: "{{ item.item.case }}: {{ item.content | b64decode | from_json }}"
+      loop: "{{ hardening_policy_outcomes_raw.results }}"
+      loop_control:
+        label: "{{ item.item.case }}"
+
+    - name: Assert each run failed rather than converging without a stated policy
+      ansible.builtin.assert:
+        that:
+          - (item.content | b64decode | from_json).outcome == "failed"
+        fail_msg: >-
+          Case {{ item.item.case }}: the hardening role converged although
+          {{ item.item.input }} was absent or malformed. The reboot policy has
+          no default -- an environment that omits it SHALL fail the converge
+          naming the input. A default in defaults/main.yml looks exactly like
+          this from the outside.
+        quiet: true
+      loop: "{{ hardening_policy_outcomes_raw.results }}"
+      loop_control:
+        label: "{{ item.item.case }}"
+
+    - name: Assert each failure came from an explicit check, not from a task that consumed the input
+      ansible.builtin.assert:
+        that:
+          - "'assert' in (item.content | b64decode | from_json).failed_action"
+          - "'undefined variable' not in (item.content | b64decode | from_json).failed_msg | lower"
+        fail_msg: >-
+          Case {{ item.item.case }}: the run failed at
+          '{{ (item.content | b64decode | from_json).failed_task_name }}'
+          (action '{{ (item.content | b64decode | from_json).failed_action }}',
+          message '{{ (item.content | b64decode | from_json).failed_msg }}'),
+          not at an explicit check. An error raised by a task consuming the
+          input names the expression that failed rather than the decision the
+          operator has to make.
+        quiet: true
+      loop: "{{ hardening_policy_outcomes_raw.results }}"
+      loop_control:
+        label: "{{ item.item.case }}"
+
+    - name: Assert each diagnostic names the input and where it is declared
+      ansible.builtin.assert:
+        that:
+          - item.item.input in (item.content | b64decode | from_json).failed_msg
+          - "'ansible/inventory/group_vars/' in (item.content | b64decode | from_json).failed_msg"
+        fail_msg: >-
+          Case {{ item.item.case }}: the diagnostic does not name both
+          {{ item.item.input }} and the inventory directory it is declared in:
+          '{{ (item.content | b64decode | from_json).failed_msg }}'.
+        quiet: true
+      loop: "{{ hardening_policy_outcomes_raw.results }}"
+      loop_control:
+        label: "{{ item.item.case }}"
+
+    # ============================================================
+    # "before changing anything on the host"
+    # ============================================================
+    - name: Gather the instance's installed packages
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Assert the package facts were actually gathered
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages is defined
+          - ansible_facts.packages | length > 0
+        fail_msg: >-
+          No package facts were gathered, so the negative assertion below would
+          pass having observed nothing.
+        quiet: true
+
+    - name: Assert no run installed ufw
+      ansible.builtin.assert:
+        that:
+          - "'ufw' not in ansible_facts.packages"
+        fail_msg: >-
+          ufw is installed after three runs that each should have refused for
+          want of a reboot policy. The policy check has to precede every task
+          that acts on the host, the role's first package install included.
+
+    - name: Stat the files a converge with a policy would write
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: hardening_policy_written_files
+      loop:
+        - /etc/apt/apt.conf.d/52unattended-upgrades-local
+        - /usr/local/bin/host-reboot-required-metric
+
+    - name: Assert no run wrote the reboot policy or installed the writer
+      ansible.builtin.assert:
+        that:
+          - not item.stat.exists
+        fail_msg: >-
+          {{ item.item }} exists after runs that should have refused before
+          changing anything on the host.
+        quiet: true
+      loop: "{{ hardening_policy_written_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"

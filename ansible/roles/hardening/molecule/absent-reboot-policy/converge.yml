@@ -1,0 +1,157 @@
+---
+# Runs the `hardening` role three times, each with its reboot policy absent or
+# malformed in a different way, and records each outcome to a file on the
+# instance for verify.yml. Every other required input is supplied, so the only
+# thing a run can be refused for is the policy.
+#
+#   no-policy        hardening_automatic_reboot not supplied at all.
+#                    SPECIFIED -- "An absent reboot policy is reported by name".
+#   no-time          hardening_automatic_reboot true, no
+#                    hardening_automatic_reboot_time. DERIVED -- the
+#                    requirement makes the time part of the declaration ("and,
+#                    if it does, at what time of day"); the variable's name and
+#                    its being required only when reboots are on come from
+#                    design.md D1.
+#   malformed-time   hardening_automatic_reboot true, time "3am". DERIVED --
+#                    design.md D1's "same shape checks"; `HH:MM` is the design's.
+#
+# WHY block/rescue AND OUTCOME FILES. Molecule runs converge and verify as two
+# separate ansible-playbook invocations, so a file on the instance is the only
+# channel; and without the rescue the first refusal would end the converge and
+# Molecule would never run verify. The success branch is recorded too, because
+# a role that adopted a default would converge and must be seen to have done so.
+# Same shape as this role's `absent-ssh-cidrs` scenario. Each case is its own
+# literal block rather than a loop, because a task-level `vars:` cannot be
+# templated from a loop item as a whole mapping.
+#
+# ASSUMPTION (interface): the variable names `hardening_automatic_reboot` and
+# `hardening_automatic_reboot_time` are design.md D1's; no delta names them.
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Converge hardening with hardening_automatic_reboot not supplied (no-policy)
+      block:
+        - name: Run the hardening role (no-policy)
+          ansible.builtin.include_role:
+            name: hardening
+          vars:
+            hardening_ssh_allowed_cidrs:
+              - "203.0.113.0/24"
+
+        - name: Record that the role completed without failing (no-policy)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-absent-reboot-policy-no-policy.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure the policy case produced (no-policy)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-absent-reboot-policy-no-policy.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string
+                } | to_nice_json
+              }}
+
+    - name: Converge hardening with automatic reboots on and no reboot time supplied (no-time)
+      block:
+        - name: Run the hardening role (no-time)
+          ansible.builtin.include_role:
+            name: hardening
+          vars:
+            hardening_ssh_allowed_cidrs:
+              - "203.0.113.0/24"
+            hardening_automatic_reboot: true
+
+        - name: Record that the role completed without failing (no-time)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-absent-reboot-policy-no-time.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure the policy case produced (no-time)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-absent-reboot-policy-no-time.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string
+                } | to_nice_json
+              }}
+
+    - name: Converge hardening with a reboot time that is not HH:MM (malformed-time)
+      block:
+        - name: Run the hardening role (malformed-time)
+          ansible.builtin.include_role:
+            name: hardening
+          vars:
+            hardening_ssh_allowed_cidrs:
+              - "203.0.113.0/24"
+            hardening_automatic_reboot: true
+            hardening_automatic_reboot_time: "3am"
+
+        - name: Record that the role completed without failing (malformed-time)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-absent-reboot-policy-malformed-time.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'succeeded',
+                  'failed_task_name': '',
+                  'failed_action': '',
+                  'failed_msg': ''
+                } | to_nice_json
+              }}
+      rescue:
+        - name: Record the failure the policy case produced (malformed-time)
+          ansible.builtin.copy:
+            dest: /var/tmp/molecule-absent-reboot-policy-malformed-time.json
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{
+                {
+                  'outcome': 'failed',
+                  'failed_task_name': ansible_failed_task.name | default('') | string,
+                  'failed_action': ansible_failed_task.action | default('') | string,
+                  'failed_msg': ansible_failed_result.msg | default('') | string
+                } | to_nice_json
+              }}

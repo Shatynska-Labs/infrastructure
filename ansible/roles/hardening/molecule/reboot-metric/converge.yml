@@ -1,0 +1,16 @@
+---
+# Converges `host_metrics` and then `hardening`, in the order the baseline
+# playbook runs them. The reboot policy is irrelevant to the metric and is set
+# to the production value only because the role requires one.
+#
+# ASSUMPTION (interface): `hardening_automatic_reboot` is design.md D1's name.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs:
+      - "203.0.113.0/24"
+    hardening_automatic_reboot: false
+  roles:
+    - role: host_metrics
+    - role: hardening

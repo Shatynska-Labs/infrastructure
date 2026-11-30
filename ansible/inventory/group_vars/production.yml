@@ -30,6 +30,13 @@ hardening_ssh_allowed_cidrs:
 hardening_web_allowed_cidrs:
   - "0.0.0.0/0"
 
+# Reboot policy (hardening; openspec/specs/iac-host-configuration/spec.md,
+# "Unattended Security Updates Run Under a Declared Reboot Policy"). Production
+# NEVER reboots itself: a reboot is an outage of every application on the host,
+# so it is an operator's act, triggered by the platform's HostRebootPending and
+# performed as docs/runbook-reboot.md describes.
+hardening_automatic_reboot: false
+
 # `deploy_apps` IS NOT HERE, AND MUST NOT BE PUT BACK. The applications a host
 # authorises to deploy to it live in that host's own file --
 # `host_vars/main-production.yml` for this environment's one host today. An

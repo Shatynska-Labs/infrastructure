@@ -1,0 +1,144 @@
+---
+# Verifies, after a converge declaring no automatic reboots on a host that had
+# no unattended-upgrades and already carried the pending-reboot marker:
+#
+# Provenance (full classification in the change
+# notice-a-pending-reboot-and-decide-what-does-it's test-plan.md):
+#
+#   unattended-upgrades installed       SPECIFIED -- "security updates SHALL
+#                                       still be installed unattended", and
+#                                       "Updates are enabled whatever the image
+#                                       shipped" (not-installed case).
+#   APT::Periodic::Unattended-Upgrade 1 SPECIFIED as to "enabled"; DERIVED as
+#   APT::Periodic::Update-Package-Lists to these keys (design.md D1).
+#   1
+#   effective Automatic-Reboot "false"  SPECIFIED -- "SHALL disable automatic
+#                                       reboot".
+#   drop-in states Automatic-Reboot     SPECIFIED -- "explicitly, rather than
+#   "false" itself                      leaving it to the image's defaults".
+#                                       The effective value alone cannot show
+#                                       this: the package's own default is
+#                                       already false. DERIVED as to the path
+#                                       (design.md D1).
+#   drop-in states no reboot time       DERIVED -- tasks.md 2.2.
+#   metric file reads 1, with a         SPECIFIED -- "after the converge the
+#   first-seen timestamp                published metric SHALL state that a
+#                                       reboot is pending". Metric names and
+#                                       file path DERIVED (design.md D3).
+#
+# Molecule's idempotence step, which runs before this, is "A converge that
+# changes nothing reports no change" for a host whose metric says pending.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    hardening_metric_file: /var/lib/host-metrics/reboot-required.prom
+    hardening_expected_apt_config:
+      - key: "APT::Periodic::Unattended-Upgrade"
+        value: "1"
+      - key: "APT::Periodic::Update-Package-Lists"
+        value: "1"
+      - key: "Unattended-Upgrade::Automatic-Reboot"
+        value: "false"
+  tasks:
+    - name: Gather the instance's installed packages
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Assert unattended-upgrades is installed although the host had none
+      ansible.builtin.assert:
+        that:
+          - "'unattended-upgrades' in ansible_facts.packages"
+        fail_msg: >-
+          unattended-upgrades is not installed after the converge. prepare.yml
+          purged it, so a role relying on the image to ship it leaves security
+          updates uninstalled.
+
+    - name: Read apt's effective value for each key the policy governs
+      ansible.builtin.command:
+        argv: [apt-config, shell, HARDENING_VALUE, "{{ item.key }}"]
+      register: hardening_apt_config_values
+      changed_when: false
+      loop: "{{ hardening_expected_apt_config }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Assert each effective value is the one the declared policy requires
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim == "HARDENING_VALUE='" ~ item.item.value ~ "'"
+        fail_msg: >-
+          {{ item.item.key }} is effectively
+          '{{ item.stdout | trim | default('(unset)', true) }}', not
+          '{{ item.item.value }}'.
+        quiet: true
+      loop: "{{ hardening_apt_config_values.results }}"
+      loop_control:
+        label: "{{ item.item.key }}"
+
+    - name: Read the local reboot-policy drop-in
+      ansible.builtin.slurp:
+        src: /etc/apt/apt.conf.d/52unattended-upgrades-local
+      register: hardening_reboot_dropin
+
+    - name: Assert the drop-in disables automatic reboot explicitly and states no time
+      vars:
+        hardening_dropin_text: "{{ hardening_reboot_dropin.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - hardening_dropin_text is search('(?im)^\s*Unattended-Upgrade::Automatic-Reboot\s+"false"\s*;')
+          - hardening_dropin_text is not search('(?im)^\s*Unattended-Upgrade::Automatic-Reboot-Time\s')
+        fail_msg: >-
+          /etc/apt/apt.conf.d/52unattended-upgrades-local must itself set
+          Unattended-Upgrade::Automatic-Reboot "false" -- omitting the line
+          leaves the policy to whatever a future image defaults to -- and must
+          carry no reboot time for an environment that does not reboot:
+          {{ hardening_dropin_text }}
+
+    # ============================================================
+    # "A converge on a host already pending publishes it"
+    # ============================================================
+    - name: Stat the pending-reboot marker prepare.yml created
+      ansible.builtin.stat:
+        path: /run/reboot-required
+      register: hardening_marker
+
+    - name: Assert the marker is still present, so the metric below has a pending state to report
+      ansible.builtin.assert:
+        that:
+          - hardening_marker.stat.exists
+        fail_msg: >-
+          /run/reboot-required is gone. Nothing in this scenario removes it, so
+          either the role removed it or the instance restarted; either way the
+          assertion below would not be about a host already pending.
+
+    - name: Read the published pending-reboot value
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required(\{.*\})?$/ { print $2 }'
+          - "{{ hardening_metric_file }}"
+      register: hardening_metric_value
+      changed_when: false
+
+    - name: Read the published first-seen timestamp
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '$1 ~ /^host_reboot_required_first_seen_timestamp_seconds(\{.*\})?$/ { print $2 }'
+          - "{{ hardening_metric_file }}"
+      register: hardening_metric_first_seen
+      changed_when: false
+
+    - name: Assert the converge published a pending reboot, with when it was first seen
+      ansible.builtin.assert:
+        that:
+          - hardening_metric_value.stdout | trim == "1"
+          - hardening_metric_first_seen.stdout | trim | length > 0
+          - (hardening_metric_first_seen.stdout | trim | float) > 0
+        fail_msg: >-
+          {{ hardening_metric_file }} publishes host_reboot_required
+          '{{ hardening_metric_value.stdout | trim }}' and first seen
+          '{{ hardening_metric_first_seen.stdout | trim }}' on a host that
+          carried the marker before the role first ran. A path unit alone does
+          not see a marker that already existed; the converge must publish it.

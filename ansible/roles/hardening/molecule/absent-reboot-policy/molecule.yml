@@ -1,0 +1,74 @@
+---
+# Molecule scenario for iac-host-configuration's ADDED "Unattended Security
+# Updates Run Under a Declared Reboot Policy"
+# (openspec/specs/iac-host-configuration/spec.md), scenario "An absent reboot
+# policy is reported by name", per "A Role's Absent Required Input Is Reported
+# by Name" in the same file.
+#
+# Written BEFORE the implementation exists, from the change
+# notice-a-pending-reboot-and-decide-what-does-it's delta specification alone.
+# See that change's test-plan.md for the scenario-to-test mapping, the
+# baseline, and the per-assertion classification.
+#
+# WHY `idempotence` AND `side_effect` ARE OMITTED FROM test_sequence
+# -----------------------------------------------------------------
+# Every role run in converge.yml is meant to abort before it configures
+# anything, so idempotence is meaningless here; the full sequences of the
+# sibling scenarios cover it. `host_metrics` is deliberately NOT converged
+# here: the claim is that `hardening` changes nothing, and a directory another
+# role created would only blur what "unchanged" is measured against.
+dependency:
+  name: galaxy
+  options:
+    requirements-file: ../../../../requirements.yml
+
+driver:
+  name: docker
+
+platforms:
+  # Distinct instance name from every sibling scenario, so scenarios can be
+  # created side by side. Namespaced per working tree, with a default Docker
+  # refuses, and an explicit `hostname` because the driver would otherwise
+  # derive one from the name and cross the 64-byte limit. See
+  # ansible/roles/docker/molecule/default/molecule.yml for the full account --
+  # every scenario must agree on the variable.
+  - name: hardening-absent-reboot-policy-instance-${INFRA_WORKTREE_NS:-unset:run-via-ansible/scripts/run-molecule}
+    hostname: hardening-absent-reboot-policy
+    # Digest-pinned, and the SAME digest every other scenario in this
+    # repository names -- .github/tests/test_ci_configuration.py fails the
+    # build on a partial refresh. See
+    # ansible/roles/docker/molecule/default/molecule.yml for why a digest and
+    # for how to refresh it.
+    image: geerlingguy/docker-ubuntu2204-ansible@sha256:0172e3b586fc316491b5ac080e6b24c5f66cde985c27c625025f13f66a8cd21f
+    pre_build_image: true
+    command: /lib/systemd/systemd
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+
+provisioner:
+  name: ansible
+  env:
+    # See ansible/roles/docker/molecule/default/molecule.yml -- same
+    # reasoning, applies to every role's scenario.
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/../
+
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - cleanup
+    - destroy
+
+verifier:
+  name: ansible

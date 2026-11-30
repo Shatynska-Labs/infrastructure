@@ -51,3 +51,4 @@ mock_roles:
   - ops_user
   - platform_data_volume
   - swap
+  - host_metrics

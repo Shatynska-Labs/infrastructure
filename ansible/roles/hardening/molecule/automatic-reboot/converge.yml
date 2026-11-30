@@ -1,0 +1,23 @@
+---
+# Converges `host_metrics` and then `hardening`, in the order the baseline
+# playbook runs them, with a policy declaring automatic reboots at a stated
+# time.
+#
+# The time is deliberately NOT 03:00, the value staging declares (design.md
+# D1): a role that wrote a literal 03:00 instead of the declared time would
+# pass a scenario using it.
+#
+# ASSUMPTION (interface): `hardening_automatic_reboot` and
+# `hardening_automatic_reboot_time` are design.md D1's names; no delta names
+# them. `host_metrics` takes no input.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    hardening_ssh_allowed_cidrs:
+      - "203.0.113.0/24"
+    hardening_automatic_reboot: true
+    hardening_automatic_reboot_time: "04:17"
+  roles:
+    - role: host_metrics
+    - role: hardening
