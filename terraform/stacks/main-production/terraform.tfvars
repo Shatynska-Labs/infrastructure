@@ -20,7 +20,7 @@ web_allowed_cidrs = ["0.0.0.0/0"]
 
 server_enabled = true
 
-volume_enabled = true
+volume_enabled = false
 
 # `main`, on the rank axis. `-data` was the server's role leaking into the
 # volume's name; a volume is project-local and is distinguished from a second
