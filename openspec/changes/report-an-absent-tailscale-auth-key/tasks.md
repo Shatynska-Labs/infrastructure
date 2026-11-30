@@ -34,7 +34,7 @@ Fixed here rather than left to the author, because both authors must agree and t
 
 ## 5. Ship
 
-- [ ] 5.1 Open the pull request; wait for the operator's confirmation that CI passed (including `molecule (tailscale)` with both scenarios), that it merged, and that the post-merge host converge is healthy on every stack.
+- [ ] 5.1 Open the pull request (PR #337, opened 2026-11-30); wait for the operator's confirmation that CI passed (including `molecule (tailscale)` with both scenarios), that it merged, and that the post-merge host converge is healthy on every stack.
 - [ ] 5.2 Read the post-merge converge's log: on every host, the new assert and *Bring the host onto the tailnet* both `skipping`. Report any other outcome rather than proceeding.
 
 ## 6. Confirm and archive
