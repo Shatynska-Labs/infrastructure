@@ -2,7 +2,7 @@
 
 - [x] 1.1 Review the artifact set with `ai-toolkit:change-plan-reviewer`, fix to a verdict that permits proceeding, and commit the plan. Round 1: FIX REQUIRED (3 MAJOR, 5 MINOR), all fixed; round 2: CONDITIONALLY APPROVED (5 MINOR), applied without a further round.
 - [ ] 1.2 Before the work pull request, diff each `MODIFIED` block against the requirement it replaces in `origin/main`'s `openspec/specs/`, so that no block carries text a later merge has changed. Record the result here.
-- [ ] 1.3 Have `ai-toolkit:change-test-writer` derive tests from the deltas under the `.github/tests` row; read `test-plan.md` and dispose of each **Missing shared arrangement** entry before review.
+- [x] 1.3 Have `ai-toolkit:change-test-writer` derive tests from the deltas under the `.github/tests` row; read `test-plan.md` and dispose of each **Missing shared arrangement** entry before review. Derived: `.github/tests/test_the_requirements_read_as_wide_as_they_are.py` (34 tests, 8 failing before implementation by design; the 1773 existing tests stay green).
 
 ## 2. Say what holds about reviewers
 
