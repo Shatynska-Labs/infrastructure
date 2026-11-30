@@ -138,3 +138,129 @@ After this pass:
 
 - **Static, full**: 1859 tests, 4 failures. Three are this pass's, red at authoring on the property each asserts (state 1 — the committed files were read and lack it): `test_the_committed_environments_declare_their_policies` (neither environment declares a policy), `test_staging_reboots_at_the_time_the_alert_threshold_assumes` (no time), `test_the_baseline_playbook_runs_host_metrics_before_hardening` (playbook does not run `host_metrics`). The fourth is the existing `test_every_role_is_mocked`, explained above. `test_the_hardening_role_gives_the_policy_no_default` passes at authoring, because the defaults file does not define the inputs yet; its discriminators (`TestTheNoDefaultCheckDiscriminates`) show it fails on a defaulted flag or time. Every discriminator class passes.
 - **Molecule**: `host_metrics/default` — exit 2, `verify: Executed: Failed` at the owner assertion (the empty role leaves prepare.yml's `nobody` owner). `hardening/automatic-reboot` — exit 2, `verify: Executed: Failed`: `APT::Periodic::Unattended-Upgrade` and `Update-Package-Lists` effectively `0`, `Automatic-Reboot`, `-Time`, `-WithUsers` unset. `hardening/absent-reboot-policy` — exit 2, `verify: Executed: Failed`: all three cases converged instead of refusing. `hardening/no-automatic-reboot` — exit 2, `verify: Executed: Failed` at its first assertion: `unattended-upgrades` not installed (prepare.yml purged it and nothing reinstalled it). `hardening/reboot-metric` — exit 2, `verify: Executed: Failed` after its starting-state guards passed (no marker, no data volume mounted), at `findmnt` on `/var/lib/host-metrics`, which does not exist: the target is absent, so none of its metric assertions has executed yet and their quality is unverified until the writer exists. In every scenario `converge` and (where sequenced) `idempotence` succeeded only because `host_metrics` is an empty role and `hardening` ignores the new inputs. No instance was left running (`docker ps -a` checked after the runs).
+
+# Derivation 2: iac-platform-services (PR 2)
+
+Derived on 2026-11-30 from `specs/iac-platform-services/spec.md` (*A Pending Host Reboot Is Alerted On*) at commit `ac99d4a`, after PR 1 merged and before any of tasks.md group 5 was implemented, by an author who read no implementation of the behaviour under test. The delta is `ADDED`. Derivation 1 above is not altered by this pass, and none of its tests was touched.
+
+The dispatch named `platform/docker-compose.yml` as a convention file. It was **not read**: it is the file this requirement's implementation edits, so reading it would be reading the implementation under test. Its structure (node-exporter found by image, inline `configs.prometheus_rules.content`, Compose's `$$` escaping) was taken from existing tests instead — `test_basis_api_durable_store.py` and `test_the_container_alert_names_a_container.py`.
+
+## How to run what this pass wrote
+
+From the repository root:
+
+- whole module: `python3 -m unittest discover --start-directory .github/tests -p test_a_pending_reboot_is_alerted_on.py`
+- one test: append `-k <Class>.<test_method>`, e.g. `-k TestAPendingHostRebootIsAlertedOn.test_node_exporter_collects_the_host_units_directory`
+
+## What each task must make pass
+
+All in `.github/tests/test_a_pending_reboot_is_alerted_on.py`:
+
+- **5.1**: `TestAPendingHostRebootIsAlertedOn.test_node_exporter_collects_the_host_units_directory` and `TestAPendingHostRebootIsAlertedOn.test_the_unreadable_rule_describes_both_directories`.
+- **5.2**: `TestAPendingHostRebootIsAlertedOn.test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`, `.test_a_missing_metric_is_alerted_on`, `.test_a_metric_not_written_since_boot_is_alerted_on`, `.test_the_three_rules_are_warnings`, and `.test_the_procedure_the_alert_names_exists`, which already passes because PR 1 committed the runbook.
+- **5.1 and 5.2**: every test in `TestThePendingRebootChecksDiscriminate` must stay green.
+- **5.2's `promtool check rules`**: no test was derived. `promtool` is not installed here, and the suite may not spawn a binary. It is still worth running locally if available. A `promtool test rules` file with input series would be the only behavioural evidence before tasks.md 6.2, covering 29h vs 31h, absent metric, and mtime before boot. Placing one would need a home and a runner that the project's conventions do not give, so this is a suggestion, not a test.
+
+## Scenario coverage
+
+Five `#### Scenario:` blocks in the delta, and all five are accounted for below. Four are fully covered. One is covered only in part (scenario 5).
+
+| # | Scenario | Covered by |
+|---|---|---|
+| 1 | A reboot pending too long raises an alert | `test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`; `test_the_procedure_the_alert_names_exists` |
+| 2 | A reboot pending briefly raises nothing | `test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`. The threshold is exactly 30 h on the first observation's age, and pending is joined to the age with `and` |
+| 3 | A missing pending-reboot metric raises an alert | `test_a_missing_metric_is_alerted_on` |
+| 4 | A metric not written since the last boot raises an alert | `test_a_metric_not_written_since_boot_is_alerted_on` |
+| 5 | Collection attaches no monitoring service to the application network | `test_node_exporter_collects_the_host_units_directory`, **in part**: see *Deliberately untested* |
+
+Requirement text beyond its scenarios that this pass also asserts: "alongside the application metrics directories". The application textfile flag must still be present, checked in `test_node_exporter_collects_the_host_units_directory`.
+
+## Assertion classification
+
+Each test's docstring carries its classification too.
+
+**Specified:**
+
+- node-exporter reads the host-units directory through a textfile-collector flag under a read-only `/` mount's target. The application directories are still collected. No mount other than `/` reaches the host-units directory. node-exporter is not on `platform_edge`.
+- the pending alert requires the pending metric to be `1`, joined with `and` (not `or`/`unless`) to the age of the *first observation* (`time() - <first-seen>`), compared with `>`/`>=` against exactly 30 hours. Scenarios 1 and 2.
+- the pending alert's annotations name a host through a label template, and point to the operator procedure.
+- the absent rule and the not-written rule each wait a non-zero, sustained period ("for a sustained period"). Their exact lengths are derived.
+- the not-written rule compares the file's mtime *below* the boot time.
+
+**Derived** (design.md D2–D4, D6, tasks.md 5.1–5.2, or this author's judgement):
+
+- every name: `HostRebootPending`, `HostRebootMetricAbsent`, `HostRebootMetricNotWrittenSinceBoot`, `host_reboot_required`, `host_reboot_required_first_seen_timestamp_seconds`, `node_textfile_mtime_seconds`, `node_boot_time_seconds`, `/var/lib/host-metrics`, the flag spelling, `docs/runbook-reboot.md`.
+- the exact expressions' shape: `absent(host_reboot_required)` as the whole expression; `on()` or `ignoring(file)` on the mtime comparison. Without one of them the two sides never match and the rule can never fire, so this is grounded in correctness, but the form is D4's.
+- `for: 30m` on the absent rule and `for: 15m` on the not-written rule. Equivalent spellings such as `900s` are accepted.
+- the `file` matcher selects `/host/root/var/lib/host-metrics/reboot-required.prom`, the label form D4 verified against v1.13.1. Prometheus regex matchers are anchored, so it is evaluated with `re.fullmatch`. It must not select an application's file or a sibling file in the host-units directory (`image-prune.prom` stands in for a later writer).
+- severity `warning` on all three.
+- the absent rule and the not-written rule carry a non-empty annotation. The spec's "stating that pending reboots are not being observed" and "stating that the writer did not run at boot" are read only as *an annotation exists*. The wording is deliberately not asserted, because any string match would invent the text.
+- `TextfileMetricsUnreadable`'s annotations name `var/lib/host-metrics` and still name `mnt/main/applications` (D2, tasks.md 5.1).
+- `docs/runbook-reboot.md` exists.
+
+**Deliberately untested**, with reason:
+
+- **"No new mount and no new network"** beyond the host-units directory. A static read has no baseline to compare against without pinning a snapshot of node-exporter's current mounts and networks. Taking that snapshot would mean reading the implementation file, and the pin would go stale with any later legitimate change. What is asserted: no mount other than `/` reaches the directory, and node-exporter is not on the application network. An unrelated extra mount or network added in this change is left to `build` review of the diff.
+- **That the rules evaluate as described**: firing after 30 h, silence before, `absent()` per host. This needs a Prometheus evaluation. See `promtool` above, and tasks.md 6.2.
+- **Routing of the three alerts to Slack.** It is stated in design.md's goals, but not in the delta's scenarios. Existing routing tests cover the root receiver.
+- **The pending rule's `for:`.** D4 gives none, and the scenarios fix none.
+
+## Interface assumptions and unresolved project questions
+
+1. **Which label names the host.** The spec says the alert names the host. D4 says the summary does, but no artifact says through which label. Each host's Prometheus scrapes only its own node-exporter, so `$labels.instance` may name the scrape target rather than the host. **Assumption taken:** any `$labels.<x>`, `$externalLabels.<x>`, `.Labels.<x>` or `.ExternalLabels.<x>` template in the rule's annotations satisfies the check. The implementer should use whatever label actually carries the host's name in this stack. Depends on it: `test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`, and `test_annotations_naming_no_host_are_reported`.
+2. **Threshold spelling.** The check accepts a number or a product of numbers (`30 * 3600`, `108000`). It does not accept a PromQL duration literal or a division. If the implementer writes either, the check reports it. That would be a derived-assertion question, not a defect in the rule. Depends on it: the same test.
+3. **Stack skill.** The library's `python` skill was loaded. `ruff` is not installed here, so the module was checked only by running it.
+
+The project's conventions state that no suite has a shared test arrangement, so no question is raised about one.
+
+## Obsolete tests
+
+Not applicable: the delta in `specs/iac-platform-services/spec.md` is `ADDED`, so no existing behaviour is superseded and no existing test is a candidate for deletion.
+
+## Existing tests this pass affects
+
+None was edited and none is obsolete. Two existing checks bear on the files group 5 edits, and both are expected to stay green:
+
+- `test_basis_api_durable_store.TestABackedUpStoresBackupAgeIsAlertedOn.test_node_exporter_collects_the_application_metrics_directories` accepts the application flag among *any* textfile flags, so a second flag does not break it.
+- `test_basis_api_durable_store.TestABackedUpStoresBackupAgeIsAlertedOn.test_the_four_rules_say_what_the_requirement_says` reads `TextfileMetricsUnreadable`'s expression only, so widening its annotations does not break it.
+
+The suite's committed-file sweeps (citation form, retired requirement names, import and process constraints) read only tracked files. They read the new module only once it is committed. It was written to satisfy them: it cites a requirement by spec path and name, names no change directory, and imports only `re`, `shutil`, `tempfile`, `unittest`, `pathlib` and `yaml`.
+
+## Missing shared arrangement
+
+This repository's conventions state that no suite has a shared test arrangement. So every entry below was declared in the file that uses it, and there is no home in a shared arrangement to propose. No near-miss exists in a shared arrangement, because there is none.
+
+- **`ROOT`, `read_required`, `compose_document`, `node_exporter_service`, `service_command`, `service_mounts`, `service_networks`**, declared in `.github/tests/test_a_pending_reboot_is_alerted_on.py`.
+  - Stand in for: a reader of `platform/docker-compose.yml` and its node-exporter service.
+  - Used by: every test in the module (`-p test_a_pending_reboot_is_alerted_on.py`).
+  - Found in a test module: `test_basis_api_durable_store.py`, from which they are restated.
+  - Proposed home: none (no shared arrangement).
+- **`alerting_rules`**, declared in the same module.
+  - Stands in for: the inline `prometheus_rules` content as Prometheus loads it.
+  - Used by: every rule test and discriminator.
+  - Found in test modules: `test_basis_api_durable_store.py` (`alerting_rules`, without the `$$` unescaping) and `test_the_container_alert_names_a_container.py` (`rules_content`, whose `$$` unescaping is combined here).
+  - Proposed home: none.
+- **`_expr`, `_word`, `_annotations`, `duration_seconds`, `_product`, `_promql_string`, `file_matchers`, `matcher_selects`**, declared in the same module.
+  - Stand in for: a text-level reader of PromQL expressions, durations and label matchers.
+  - Used by: the rule checks.
+  - Found in a test module: `_expr` and `_word` in `test_basis_api_durable_store.py`, and duration helpers in `test_certificate_expiry_alerting.py` and `test_the_container_alert_names_a_container.py` (different shape). The rest were not found elsewhere.
+  - Proposed home: none.
+- **`TestThePendingRebootChecksDiscriminate.GOOD_RULES`, `GOOD_COMMAND`, `_compose`, `_rules_with`, `_rules_without`**, declared in the same module.
+  - Stand in for: a minimal platform stack built to satisfy every check, which each discriminator then falsifies on one property.
+  - Used by: `TestThePendingRebootChecksDiscriminate.*`.
+  - Found in a test module: the same pattern in `test_basis_api_durable_store.TestThePlatformChecksDiscriminate`.
+  - Proposed home: none.
+
+## Baseline
+
+Taken before any test was written, 2026-11-30, at `ac99d4a`:
+
+- **Static, full**: `python3 -m unittest discover --start-directory .github/tests` gave 1897 tests, OK.
+
+After this pass, full suite: 1937 tests (40 new), 6 failures, every one this module's and every one red at authoring on the property it asserts. This is state 1: the committed file was read and lacks the property.
+
+- `test_node_exporter_collects_the_host_units_directory`: the only textfile flag is `/host/root/mnt/main/applications/*/metrics`.
+- `test_a_reboot_pending_beyond_thirty_hours_is_alerted_on`, `test_a_missing_metric_is_alerted_on`, `test_a_metric_not_written_since_boot_is_alerted_on` and `test_the_three_rules_are_warnings`: no rule of those names.
+- `test_the_unreadable_rule_describes_both_directories`: the annotations do not name `/var/lib/host-metrics`. They already name the application directories, so that half is not reported.
+
+`test_the_procedure_the_alert_names_exists` passes at authoring because PR 1 committed the runbook. Its discriminator, `test_an_absent_runbook_is_reported`, shows that it fails on a tree without it. All 33 discriminators pass, and each of the six red checks has at least one discriminator that fails it on fixture material.
