@@ -58,7 +58,7 @@ Measured locally on `grafana/grafana:13.3.0` (2026-11-30), Compose with this wra
 | Existing database, password changed, container recreated | `200` | previous → `401` |
 | Same password, `up -d` again | `Running`, `200` | — |
 
-On an empty directory the CLI runs the migrations itself and creates the admin user, so first boot needs no special case. In both cases `/api/health` answered within about 5 seconds of `up -d`, well inside the service's 20-second `start_period`.
+Repeated against the committed service definition (task 3.2) on 13.3.0 and, after trunk bumped the pin, on 13.3.1, with the same outcomes; there `up -d --wait` also exited 1 for a password the policy below rejects. On an empty directory the CLI runs the migrations itself and creates the admin user, so first boot needs no special case. In both cases `/api/health` answered within about 5 seconds of `up -d`, well inside the service's 20-second `start_period`.
 
 **The CLI enforces a password policy that the first-boot path does not**: measured, `abc` is rejected and `abcd` accepted (minimum four characters under Grafana's default, where the stricter `password_policy` is off). A secret the policy rejects therefore stops Grafana starting, where today it would be accepted at first boot. This is the loud failure below, not a silent one, and generated secrets are far longer, but it is a new way a deploy can fail.
 
