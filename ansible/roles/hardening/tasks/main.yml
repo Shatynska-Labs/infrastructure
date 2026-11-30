@@ -34,6 +34,37 @@
       for the environment this run targets (see this role's
       defaults/main.yml and README).
 
+# SECOND, and still before any task that changes the host. The reboot policy
+# has no default either: an environment written from scratch would otherwise
+# take a policy nobody chose -- and on production an automatic reboot is a
+# scheduled outage of every application on the host. See
+# openspec/specs/iac-host-configuration/spec.md, "Unattended Security Updates
+# Run Under a Declared Reboot Policy".
+#
+# A task of its own rather than more limbs on the SSH assertion above, so that
+# each refusal names the one decision the operator has to make. The limbs are
+# evaluated in order and the first false one fails the task, so the time limb
+# is never reached with the flag undefined; and `and` short-circuits inside it,
+# so an absent time is reported by this message rather than by Jinja.
+- name: Fail loudly if the reboot policy was not declared
+  ansible.builtin.assert:
+    that:
+      - hardening_automatic_reboot is defined
+      - hardening_automatic_reboot is boolean
+      - >-
+        (not hardening_automatic_reboot)
+        or (hardening_automatic_reboot_time is defined
+            and hardening_automatic_reboot_time is string
+            and hardening_automatic_reboot_time is match('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+    fail_msg: >-
+      The reboot policy was not declared, or is malformed.
+      hardening_automatic_reboot must be a boolean -- whether this host reboots
+      itself when an unattended update leaves a reboot pending -- and when it
+      is true, hardening_automatic_reboot_time must be the time of day as
+      HH:MM (host clock, UTC). Neither has a default. Set them in
+      ansible/inventory/group_vars/<environment>.yml, the file for the
+      environment this run targets (see this role's README).
+
 # `update_cache` stays; what is added is a bound on how stale an index may be
 # before this re-fetches it. The first apt task of a converge still fetches --
 # a container or a host with no record of a fetch reads as the epoch, which is
@@ -141,3 +172,137 @@
     name: fail2ban
     enabled: true
     state: started
+
+# ---------------------------------------------------------------------------
+# Unattended security updates, and what reboots the host. Owned here rather
+# than left to the image: openspec/specs/iac-host-configuration/spec.md,
+# "Unattended Security Updates Run Under a Declared Reboot Policy". The origins
+# unattended-upgrades takes stay the package's security-only default.
+# ---------------------------------------------------------------------------
+- name: Ensure unattended-upgrades is installed
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ hardening_apt_cache_valid_time }}"
+
+# The file the package's own debconf answer writes, so owning it is what
+# "enabled whatever the image shipped" takes: a host carrying it with "0" is
+# switched back on rather than overridden from a second file it would sort
+# behind or ahead of depending on its name.
+- name: Enable unattended upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (hardening role).
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+# A local drop-in that sorts after the package's 50unattended-upgrades and
+# overrides it, rather than an edit of that file, which the package owns: an
+# edited conffile turns the next package upgrade into a prompt that blocks
+# unattended runs. Automatic-Reboot is written in BOTH branches, so the
+# committed value holds even if a future image changes the default.
+- name: Write the reboot policy
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52unattended-upgrades-local
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (hardening role): this environment's reboot policy,
+      // hardening_automatic_reboot in ansible/inventory/group_vars/.
+      {% if hardening_automatic_reboot %}
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ hardening_automatic_reboot_time }}";
+      // An operator session left open must not hold the window off forever.
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+      {% else %}
+      // This host never reboots itself; docs/runbook-reboot.md is what does.
+      Unattended-Upgrade::Automatic-Reboot "false";
+      {% endif %}
+
+# ---------------------------------------------------------------------------
+# The pending-reboot metric. Event-triggered -- at boot, and by a path unit
+# when the marker is created or rewritten -- so it is not a scheduled unit
+# under "Scheduled Host Units Report Their Own Liveness"; a writer that stops
+# is caught by the platform's HostRebootMetricAbsent and
+# HostRebootMetricNotWrittenSinceBoot instead. See
+# openspec/specs/iac-host-configuration/spec.md, "A Pending Reboot Is
+# Published as a Host Metric". Writes into /var/lib/host-metrics, which the
+# `host_metrics` role creates and host-baseline.yml runs before this one.
+# ---------------------------------------------------------------------------
+- name: Install the pending-reboot metric writer
+  ansible.builtin.copy:
+    src: host-reboot-required-metric
+    dest: /usr/local/bin/host-reboot-required-metric
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the pending-reboot metric service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/host-reboot-required-metric.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (hardening role).
+      [Unit]
+      Description=Publish whether a reboot is pending, for the platform's textfile collector
+      # time-sync: a clock stepped forward after this boot write would make it
+      # look older than the boot, and HostRebootMetricNotWrittenSinceBoot fire.
+      After=local-fs.target time-sync.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/host-reboot-required-metric
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Install the path unit that republishes when the marker changes
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/host-reboot-required-metric.path
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (hardening role).
+      [Unit]
+      Description=Republish the pending-reboot metric when /run/reboot-required changes
+
+      [Path]
+      PathChanged=/run/reboot-required
+      Unit=host-reboot-required-metric.service
+
+      [Install]
+      WantedBy=multi-user.target
+
+# Enabled for boot, not started here: the converge's own write below is what
+# runs it now, and starting a oneshot reports a change on every run. Reloaded
+# here rather than by a handler, for the reason image_prune's timer task gives.
+- name: Enable the pending-reboot metric service at boot
+  ansible.builtin.systemd:
+    name: host-reboot-required-metric.service
+    daemon_reload: true
+    enabled: true
+
+- name: Enable and start the pending-reboot path unit
+  ansible.builtin.systemd:
+    name: host-reboot-required-metric.path
+    enabled: true
+    state: started
+
+# Every converge, so a trigger the path unit missed or a boot write that did
+# not happen is corrected; "unchanged" when the file is already correct and
+# written since this boot, so the role stays idempotent. Run directly rather
+# than through systemctl so its verdict reaches changed_when.
+- name: Publish the pending-reboot metric
+  ansible.builtin.command:
+    argv: [/usr/local/bin/host-reboot-required-metric, --converge]
+  register: hardening_reboot_metric_converge
+  changed_when: hardening_reboot_metric_converge.stdout | trim == "replaced"

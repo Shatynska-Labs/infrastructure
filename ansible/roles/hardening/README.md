@@ -1,6 +1,6 @@
 # hardening
 
-UFW (default-deny incoming, SSH always allowed, HTTP/HTTPS opt-in) and fail2ban (sshd jail). Implements `iac-host-configuration`'s "Host-Level Security Owned by Ansible, Cloud Firewall Owned by Terraform" requirement.
+UFW (default-deny incoming, SSH always allowed, HTTP/HTTPS opt-in), fail2ban (sshd jail), unattended security updates with a declared reboot policy, and the pending-reboot metric. Implements `iac-host-configuration`'s "Host-Level Security Owned by Ansible, Cloud Firewall Owned by Terraform", "Unattended Security Updates Run Under a Declared Reboot Policy" and "A Pending Reboot Is Published as a Host Metric" requirements.
 
 ## Keeping UFW in sync with the cloud firewall
 
@@ -22,10 +22,31 @@ UFW's default-deny-incoming policy applies to the `tailscale0` interface the sam
 - SSH (22) — additive to the public-interface SSH rule above, not a replacement for it. See `connect-platform-deploy-via-tailscale`'s design.md for why this is needed.
 - Grafana (3000) — the platform monitoring stack's dashboard, added by `add-platform-monitoring`. Grafana binds to the host's tailnet-literal IP rather than `0.0.0.0`; this rule is what actually lets tailnet peers reach it despite that binding.
 
+## Unattended updates and what reboots the host
+
+The role installs `unattended-upgrades`, owns `/etc/apt/apt.conf.d/20auto-upgrades` (both periodic switches on), and writes the environment's reboot policy to `/etc/apt/apt.conf.d/52unattended-upgrades-local`, a drop-in that overrides the package's `50unattended-upgrades` without editing it. Which packages are taken stays the package's security-only default.
+
+The policy is two inputs with **no default**, asserted before the role changes anything: an environment written from scratch must decide, because on production an automatic reboot is a scheduled outage of every application on the host. This repository's choice: staging reboots itself at 03:00 UTC, production never does and is rebooted by an operator per `docs/runbook-reboot.md` when the platform's `HostRebootPending` fires.
+
+## The pending-reboot metric
+
+`/usr/local/bin/host-reboot-required-metric` writes `/var/lib/host-metrics/reboot-required.prom` (the directory is the `host_metrics` role's, which runs first):
+
+| Series | Value |
+|---|---|
+| `host_reboot_required` | `1` while `/run/reboot-required` exists, else `0` |
+| `host_reboot_required_first_seen_timestamp_seconds` | present only while `1`: when the writer first saw the marker this boot, kept in `/run/host-reboot-required-metric/` so a later update does not reset it, and cleared by the reboot with the rest of `/run` |
+
+It runs at boot (`host-reboot-required-metric.service`), whenever the marker is created or rewritten (`host-reboot-required-metric.path`), and on every converge. Boot and path activations always replace the file, so its modification time proves this boot's write ran; a converge runs it with `--converge`, which replaces only a file whose content is wrong or which predates the boot, and reports `changed` only then.
+
+It is **not on a timer**, so it is outside "Scheduled Host Units Report Their Own Liveness" and sends no heartbeat. A writer that stops is caught by the platform instead: `HostRebootMetricAbsent` (no series) and `HostRebootMetricNotWrittenSinceBoot` (file older than the boot). One residual is stated rather than closed: a path trigger missed while the host is up leaves `0` until the next converge or boot.
+
 ## Variables
 
 | Variable | Default | Description |
 |---|---|---|
 | `hardening_ssh_allowed_cidrs` | *(required, no default)* | List of CIDR strings allowed to reach SSH (22). |
 | `hardening_web_allowed_cidrs` | `[]` | List of CIDR strings allowed to reach HTTP/HTTPS (80/443). Empty means closed. |
+| `hardening_automatic_reboot` | *(required, no default)* | Boolean: whether the host reboots itself when an unattended update leaves a reboot pending. |
+| `hardening_automatic_reboot_time` | *(required when the above is `true`)* | `HH:MM`, host clock (UTC): when that reboot happens. |
 | `hardening_apt_cache_valid_time` | `3600` | Seconds an already-fetched package index may be reused for. The first install of a run still fetches, later ones reuse — **except on a host carrying a maintained `apt` update-success stamp, where the module reads a timestamp it never advances and every task fetches as before**. See `defaults/main.yml`. |

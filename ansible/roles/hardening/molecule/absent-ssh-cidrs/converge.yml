@@ -51,6 +51,10 @@
         - name: Run the hardening role
           ansible.builtin.include_role:
             name: hardening
+          vars:
+            # Supplied, not omitted: this scenario must still refuse on the
+            # SSH CIDRs, which the role checks first.
+            hardening_automatic_reboot: false
 
         - name: Record that the role completed without failing
           ansible.builtin.copy:
