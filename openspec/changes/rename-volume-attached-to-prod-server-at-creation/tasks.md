@@ -23,7 +23,7 @@
 
 ## 4. Ship
 
-- [ ] 4.1 Open the work pull request. Both stacks' plans should show no change, since nothing under `terraform/` changes except module test files.
+- [x] 4.1 Open the work pull request. Both stacks' plans should show no change, since nothing under `terraform/` changes except module test files. Done: PR #344. Both plan comments read "No changes", and every check passed (Molecule skipped, nothing under `ansible/` changed).
 - [ ] 4.2 The operator merges and confirms the deploy is healthy. Expected: Terraform Apply is a no-op or does not run, and neither Host Converge nor Platform Deploy runs, since nothing under `ansible/` or `platform/` changes.
 - [ ] 4.3 Confirm the effect. It is a static observation: on `main` after the merge, task 3.2's reader reports the old name only in this change's backlog entry. If the operator judges that a static read does not observe an effect, the gate is waivable as the no-observable-effect class, and the waiver is recorded here.
 - [ ] 4.4 Archive:
