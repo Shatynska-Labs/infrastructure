@@ -183,3 +183,7 @@ deploys_platform: true
 # pull request that sets `server_enabled = true`. Set `false`, the converge
 # names the stack as excluded and runs no row for it; plan, apply and drift
 # read nothing here and keep covering it.
+#
+# The two files are checked against each other statically: `.github/tests`
+# fails a stack whose `server_enabled` and this field disagree, and a
+# decommissioned stack that still declares `deploys_platform: true`.
