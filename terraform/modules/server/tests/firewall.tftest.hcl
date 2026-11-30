@@ -1,7 +1,8 @@
 # modules/server's firewall is default-deny inbound (see main.tf's comment
-# above hcloud_firewall.this): SSH is always allowed in, and HTTP/HTTPS are
-# opt-in via a `dynamic "rule"` block that only fires when web_allowed_cidrs
-# is non-empty. That conditional-creation path -- and the fact that no web
+# above hcloud_firewall.this): SSH and HTTP/HTTPS are each opt-in via a
+# `dynamic "rule"` block that only fires when ssh_allowed_cidrs or
+# web_allowed_cidrs is non-empty. This file supplies a non-empty SSH list; the
+# empty case is empty_ssh_allowed_cidrs.tftest.hcl's. That conditional-creation path -- and the fact that no web
 # rule leaks in when it shouldn't -- is exactly the kind of thing that's
 # easy to break silently in a refactor and worth pinning down here.
 #
@@ -32,7 +33,7 @@ variables {
   firewall_name = "main"
 }
 
-run "plan_ssh_rule_is_always_present" {
+run "plan_ssh_rule_scoped_to_a_non_empty_list" {
   command = plan
 
   assert {

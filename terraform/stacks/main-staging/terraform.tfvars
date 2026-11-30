@@ -28,9 +28,12 @@ location = "hel1"
 
 ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMeSWD47lN9AUVvOF2/7llxkBY0WWDgmAA1VwgIdhQsW"
 
-# The same operator ISP range prod allows: the cloud firewall is no wider for
-# staging than for prod.
-ssh_allowed_cidrs = ["176.104.184.0/24"]
+# Public SSH is closed: hosts are reached over the tailnet. Widened to the
+# operator's range only while bootstrapping a new or rebuilt host, by a pull
+# request of its own, and emptied again by another -- see
+# docs/bootstrap-a-new-host.md and docs/runbook-rebuild.md, and
+# iac-host-configuration's "Public SSH Is Closed Outside a Host's Bootstrap".
+ssh_allowed_cidrs = []
 
 # Open to the internet, as prod's is. Traefik is the only listener on 80/443,
 # and both have to be public rather than allowlisted: Let's Encrypt's
