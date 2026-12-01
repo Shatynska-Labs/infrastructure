@@ -2,6 +2,7 @@
 kind: change
 waits_on: []
 design_with: [reconcile-the-credentials-postgres-stores-once]
+workstream: deliver-platform-secrets-intact-and-rotate-them-cleanly
 recorded_by: apply-shipped-config-on-deploy
 re_checked: 2026-11-30
 ---

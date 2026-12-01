@@ -2,6 +2,7 @@
 kind: change
 waits_on: []
 design_with: []
+workstream: deliver-platform-secrets-intact-and-rotate-them-cleanly
 recorded_by: "the 2026-09-15 fix to postgres-exporter's connection settings"
 re_checked: 2026-10-19
 ---
