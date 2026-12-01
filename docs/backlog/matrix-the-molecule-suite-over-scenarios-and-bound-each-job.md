@@ -2,6 +2,7 @@
 kind: change
 waits_on: []
 design_with: [unify-the-workflows-own-role-discovery]
+workstream: make-molecule-ci-test-every-scenario-on-the-hosts-release
 recorded_by: promote-molecule-to-a-required-check
 re_checked: 2026-10-19
 ---

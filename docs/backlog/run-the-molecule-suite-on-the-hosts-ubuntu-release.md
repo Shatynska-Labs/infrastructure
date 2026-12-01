@@ -2,7 +2,7 @@
 kind: change
 waits_on: []
 design_with: []
-workstream: none
+workstream: make-molecule-ci-test-every-scenario-on-the-hosts-release
 recorded_by: close-public-ssh-and-manage-sshd-explicitly
 re_checked: 2026-11-30
 ---
