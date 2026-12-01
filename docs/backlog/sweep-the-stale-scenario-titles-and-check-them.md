@@ -1,9 +1,9 @@
 ---
 kind: change
 waits_on: []
-design_with: [rename-volume-attached-to-prod-server-at-creation]
+design_with: []
 recorded_by: correct-the-documents-against-the-tree
-re_checked: 2026-11-30
+re_checked: 2026-12-01
 ---
 
 Citations here name a requirement and often a scenario inside it (`... -- scenario "<title>"`). Both halves rot in the same rename, and `correct-the-documents-against-the-tree` corrected and checked only the requirement half, so many citations under `.github/tests` (and one in `.github/workflows/drift.yml`) name a scenario no specification under `openspec/specs/` holds (30 counted on 2026-09-13). Several titles were reworded rather than renamed, so each replacement needs a reading, not a substitution.

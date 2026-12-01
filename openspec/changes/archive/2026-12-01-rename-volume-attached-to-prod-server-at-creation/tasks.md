@@ -24,9 +24,9 @@
 ## 4. Ship
 
 - [x] 4.1 Open the work pull request. Both stacks' plans should show no change, since nothing under `terraform/` changes except module test files. Done: PR #344. Both plan comments read "No changes", and every check passed (Molecule skipped, nothing under `ansible/` changed).
-- [ ] 4.2 The operator merges and confirms the deploy is healthy. Expected: Terraform Apply is a no-op or does not run, and neither Host Converge nor Platform Deploy runs, since nothing under `ansible/` or `platform/` changes.
-- [ ] 4.3 Confirm the effect. It is a static observation: on `main` after the merge, task 3.2's reader reports the old name only in this change's backlog entry. If the operator judges that a static read does not observe an effect, the gate is waivable as the no-observable-effect class, and the waiver is recorded here.
-- [ ] 4.4 Archive:
+- [x] 4.2 The operator merges and confirms the deploy is healthy. Expected: Terraform Apply is a no-op or does not run, and neither Host Converge nor Platform Deploy runs, since nothing under `ansible/` or `platform/` changes. Done: PR #344 merged 2026-12-01 07:14:00Z as `1c52f16`. Terraform Apply run 46596689433: "No changes" and 0 added / 0 changed / 0 destroyed for both stacks; Host Converge and Platform Deploy did not run. The operator confirmed the deploy healthy.
+- [x] 4.3 Confirm the effect. It is a static observation: on `main` after the merge, task 3.2's reader reports the old name only in this change's backlog entry. If the operator judges that a static read does not observe an effect, the gate is waivable as the no-observable-effect class, and the waiver is recorded here. Done: on `1c52f16`, task 3.2's reader reported one offence, `docs/backlog/rename-volume-attached-to-prod-server-at-creation.md:9`, the allowed one; the derived module passes. The operator confirmed on the strength of this static read; no waiver taken.
+- [x] 4.4 Archive:
   - Bring the branch to the freshly fetched trunk, run `openspec archive`, then `git add -A`.
   - Delete the backlog entry `rename-volume-attached-to-prod-server-at-creation`, and update `sweep-the-stale-scenario-titles-and-check-them`'s `design_with`.
   - Rerun the full `.github/tests` suite.
