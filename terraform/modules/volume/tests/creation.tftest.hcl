@@ -2,7 +2,7 @@
 # add-prod-data-volume change's delta specs:
 #   - specs/iac-data-volumes/spec.md, "Conditional Volume Creation"
 #     (Scenario: Toggle enabled creates the volume)
-#   - specs/iac-data-volumes/spec.md, "Volume Attached to Prod Server at
+#   - specs/iac-data-volumes/spec.md, "Volume Attached to Its Server at
 #     Creation" (Scenario: Volume is created already attached)
 #
 # These run blocks exercise modules/volume in isolation (not
