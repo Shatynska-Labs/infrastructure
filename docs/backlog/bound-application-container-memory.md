@@ -1,6 +1,6 @@
 ---
 kind: change
-waits_on: [size-platform-container-resource-limits]
+waits_on: []
 design_with: []
 workstream: none
 recorded_by: size-platform-container-resource-limits

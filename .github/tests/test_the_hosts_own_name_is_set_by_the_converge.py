@@ -33,9 +33,10 @@ and are asserted here instead:
     rest of the run takes -- and a comment is otherwise all that holds it. That
     file has been reordered before, and its own comments record two such moves.
 
-  * The `tailscale` role's pin. That role has no Molecule scenario and this
-    change adds none: a scenario would need a container running `tailscaled`
-    and joining a real tailnet. The change's own tasks.md 5.5 records the
+  * The `tailscale` role's pin. That role had no Molecule scenario and this
+    change added none; the scenarios it has since (from
+    `report-an-absent-tailscale-auth-key`) stop before the pin, and none can
+    reach it: that would need a container joining a real tailnet. The change's own tasks.md 5.5 records the
     substitution -- a static read here, plus the converge's play recap read by a
     human -- rather than leaving the gap to be discovered.
 
@@ -400,8 +401,9 @@ class TestTheReportedNameIsPinnedRatherThanInherited(unittest.TestCase):
     carries the company and the reported name does not" and "A host already on
     the private network has its reported name corrected".
 
-    `tailscale` has no Molecule scenario and this change adds none, so this
-    static read plus the converge's own play recap is what stands in for one.
+    No `tailscale` scenario reaches the pin -- the role's scenarios stop at
+    its auth-key check, short of a real tailnet -- so this static read plus the
+    converge's own play recap is what stands in for one.
     That substitution is the change's tasks.md 5.5, recorded there rather than
     discovered here.
     """
@@ -493,8 +495,8 @@ class TestTheReportedNameIsPinnedRatherThanInherited(unittest.TestCase):
         reported unconditionally". No scenario states it; what it buys is that a
         converge whose only effect was to re-assert an already-correct name does
         not report a change, which is what makes a play recap readable as
-        evidence at all -- and the recap is what stands in for the Molecule
-        scenario this role does not have."""
+        evidence at all -- and the recap is what stands in for a scenario,
+        since none of this role's scenarios reaches the pin."""
         text = role_task_text(TAILSCALE_ROLE)
         self.assertTrue(text, f"the `{TAILSCALE_ROLE}` role carries no task files")
         set_blocks = [

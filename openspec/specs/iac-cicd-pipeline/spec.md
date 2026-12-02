@@ -114,7 +114,7 @@ Where this work runs as a job whose name is generated from a matrix, it SHALL NO
 - **THEN** the workflow SHALL post a plan for that stack only
 
 ### Requirement: Credential Scoping by Privilege
-Authentication secrets SHALL be split by privilege so that automatically-running jobs (PR-time and scheduled `terraform plan`) only ever have read-only access to Hetzner Cloud, while write access is confined to the approval-gated apply job. This split SHALL hold per stack: a job planning one stack SHALL NOT hold a credential capable of writing to any stack.
+Authentication secrets SHALL be split by privilege so that automatically-running jobs (PR-time and scheduled `terraform plan`) only ever have read-only access to Hetzner Cloud, while write access is confined to the apply job attached to that stack's GitHub Environment. This split SHALL hold per stack: a job planning one stack SHALL NOT hold a credential capable of writing to any stack.
 
 For each stack, two Hetzner Cloud API tokens SHALL be provisioned — a **Read Only** token and a **Read & Write** token — and placed as follows, relying on GitHub resolving an environment-scoped secret ahead of a repository-scoped secret of the same name (a job declaring `environment: <name>` receives that Environment's value; any other job receives the repository value):
 
@@ -156,82 +156,6 @@ This requirement governs where the tokens live *inside GitHub*. Confining the Re
 #### Scenario: Pull request validation requires no manual approval
 - **WHEN** a pull request opens and the validation and plan workflow runs
 - **THEN** it SHALL execute to completion without pausing for any GitHub Environment approval, for every stack it plans
-
-### Requirement: Gated Production Apply Applies the Reviewed Plan
-`terraform apply` against a stack SHALL run only after a pull request is merged to `main`, SHALL attach to that stack's own GitHub Environment, and SHALL apply a **saved plan file produced before that Environment's protection rules were satisfied** rather than recomputing a plan afterwards.
-
-Every stack's apply job SHALL declare an `environment:`. Whether that pauses for a human is a property of the GitHub Environment's protection rules — repository settings, which no file in this repository can verify — and not of the workflow. The `main-production` Environment SHALL require a reviewer. A stack whose Environment requires no reviewer is still gated in the sense this requirement means: its write credential remains confined to that job, per Credential Scoping by Privilege.
-
-The apply workflow SHALL be structured as two jobs per stack in a single run:
-
-1. A **plan job** that declares no `environment:`, runs `terraform plan -out=tfplan`, writes the human-readable plan to the run's job summary, and uploads `tfplan` as a workflow artifact.
-2. An **apply job** that depends on the plan job, declares that stack's `environment:`, and on satisfaction of its protection rules downloads `tfplan` and runs `terraform apply tfplan`.
-
-This ensures the approving reviewer sees the exact diff that will be applied. A workflow that approves first and plans afterwards gives the reviewer no diff to evaluate, and the plan computed after approval may differ from the one reviewed on the pull request due to the merge commit, intervening drift, or a provider version change.
-
-**A stack SHALL be applied only where its own plan was produced, and a stack whose plan failed SHALL NOT prevent any other stack from being applied.** These are one obligation because a single mechanism decides both, and the two failures it stands between are opposite: an apply stage that begins for a stack with no saved plan raises that stack's approval request with nothing to approve, which this requirement forbids by name; an apply stage that waits on the plan stage as a whole stops every stack when any one of them fails, so a correct change does not reach production because an unrelated stack is broken.
-
-Declaring the apply stage dependent on the plan stage is therefore **not sufficient**, and the reason is mechanical rather than stylistic: such a dependency is scoped to the stage, not to the stack, so it cannot distinguish *this* stack's plan from another's. The set of stacks to apply SHALL instead be resolved from which stacks actually produced a saved plan.
-
-**A stack counts as having produced a saved plan only where every check its plan job performs has passed.** The saved plan's *existence* is not that fact and SHALL NOT be substituted for it: the Destroy Policy Gate runs inside the plan job and after the plan exists, so a plan the gate refused is a plan that was produced and must not be applied. Reading existence alone would leave the gate defeated for exactly the plans it exists to stop, behind an approval it exists because it does not trust. Where the resolution is made by observing an artifact, the artifact SHALL therefore be published only after every such check has passed, and unconditionally on their having passed — never on the plan job having merely reached that point.
-
-That resolution SHALL run outside any GitHub Environment, since it decides which Environments the run will ask for and so cannot be gated on one of them.
-
-It SHALL fail closed in the same sense the affected-stack resolution above does, and with the same distinction: where the set can be neither read as a valid set nor read as an explicit empty one, the workflow SHALL fail with a message identifying that resolution as the cause. An **explicitly empty** planned set is not that case and SHALL NOT fail the run — a merge matching this workflow's path filter while affecting no stack reaches the apply stage with nothing to apply, and that is the correct outcome rather than an error.
-
-The apply stage SHALL NOT reach its conclusion through the plan stage's aggregate result. A dependency whose outcome propagates the plan stage's result reinstates exactly the coupling this obligation removes, and does so while every other part of the mechanism appears correct — the resolution runs, the set is right, and the apply stage is skipped anyway.
-
-The apply workflow SHALL be triggered only by pushes that can affect the Terraform configuration, identified by a workflow-level path filter. **A stack SHALL enter the run only where the merge could affect that stack**, determined by the same path rule the Pull Request Plan Visibility requirement states: a change under `terraform/modules/` affects every stack, a change under `terraform/stacks/<name>/` affects only that stack. A merge that cannot change a stack's infrastructure SHALL NOT raise that stack's Environment approval request. An approval prompt that appears with nothing to approve trains the approver to grant it without reading, which defeats the gate it exists to enforce; out-of-band divergence remains covered by scheduled drift detection rather than by an approval request per merge.
-
-The set of affected stacks SHALL be resolved fail-closed, and this workflow runs on `push`, where no pull-request diff is available and the base of the comparison may be absent — a first push to a branch, a force-push, or a merge whose `before` commit no longer resolves. Where that set cannot be determined, the workflow SHALL fail with a message identifying the resolution as the cause. Resolving it to the empty set instead would apply nothing for a merge that did change infrastructure, report a green run, and leave the divergence to be found by the next nightly drift sweep.
-
-This path filter is permissible **only** because the apply workflow is not a required status check. Any workflow that is registered as a required check SHALL NOT be path-filtered at the workflow level — see the Required Status Checks Report on Every Pull Request requirement, whose constraint is the opposite of this one and takes precedence for those workflows. There is more than one such workflow, and the constraint holds of each.
-
-Because a saved plan file stores sensitive values in cleartext, the `tfplan` artifact SHALL be treated as a secret: retention SHALL be set to the shortest workable period, the artifact SHALL be named per stack so that one stack's plan cannot be applied to another, and the artifact SHALL NOT be produced in a public repository without symmetric encryption using a key held in repository secrets.
-
-#### Scenario: Merge does not apply immediately
-- **WHEN** a pull request changing `terraform/stacks/main-production/` is merged to `main`
-- **THEN** the apply job SHALL pause and wait for a required reviewer to approve the `main-production` GitHub Environment before running `terraform apply`
-
-#### Scenario: A merge affecting one environment raises no other environment's approval
-- **WHEN** a pull request changing only `terraform/stacks/main-staging/` is merged to `main`
-- **THEN** no `main-production` Environment approval SHALL be requested, and the `main-production` stack SHALL NOT be planned or applied by that run
-
-#### Scenario: A shared module change reaches every environment
-- **WHEN** a pull request changing a file under `terraform/modules/` is merged to `main`
-- **THEN** each stack SHALL be planned and applied under its own GitHub Environment's protection rules
-
-#### Scenario: A plan its own gate refused is not applied
-- **WHEN** a stack's plan job produces a plan and then fails one of that job's own checks, such as the Destroy Policy Gate
-- **THEN** that stack SHALL NOT be applied and SHALL NOT raise its Environment's approval request, because a plan that exists is not thereby a plan that passed
-
-#### Scenario: One environment's failed plan does not block another's apply
-- **WHEN** a merge affects two stacks and one of them fails to plan
-- **THEN** the other stack SHALL still be applied under its own GitHub Environment's protection rules, and no approval SHALL be requested for the stack whose plan failed
-
-#### Scenario: An unresolvable set of planned environments fails the run
-- **WHEN** which stacks produced a saved plan cannot be determined
-- **THEN** the workflow SHALL fail with a message identifying that resolution as the cause, and SHALL NOT proceed as though no stack had been planned
-
-#### Scenario: Reviewer sees the exact diff before approving
-- **WHEN** an apply job is pending approval
-- **THEN** the completed plan job's summary SHALL already display the full plan output for the merge commit and identify which stack it belongs to, so the reviewer can read the pending changes before granting approval
-
-#### Scenario: Applied changes match the approved plan
-- **WHEN** approval is granted and the apply job runs
-- **THEN** it SHALL apply the saved `tfplan` artifact produced by the plan job for that same stack, and SHALL error rather than apply divergent changes if remote state has changed since that plan was saved
-
-#### Scenario: Apply credentials are inaccessible before approval
-- **WHEN** an apply workflow run is pending approval
-- **THEN** the read-write `HCLOUD_TOKEN` scoped to that stack's GitHub Environment SHALL NOT be readable by the workflow job until approval is granted
-
-#### Scenario: An unresolvable set of affected environments fails the run
-- **WHEN** a merge's set of affected stacks cannot be determined, because the resolution step did not conclude or produced a value that is neither a valid set nor an explicit empty one
-- **THEN** the workflow SHALL fail with a message identifying that resolution as the cause, and SHALL NOT proceed as though no stack were affected
-
-#### Scenario: A merge that cannot change infrastructure raises no approval request
-- **WHEN** a pull request changing only documentation, Ansible or platform files is merged to `main`
-- **THEN** the apply workflow SHALL NOT run, and no Environment approval SHALL be requested
 
 ### Requirement: Destroy Policy Gate
 The gated apply workflow's plan job SHALL inspect its plan's machine-readable form (`terraform show -json`) and SHALL fail the workflow when the plan contains any resource action of `delete` or `replace`, unless the change carries an explicit override signal (assumed to be a pull request label).
@@ -283,7 +207,7 @@ Declaring the group per job rather than per workflow costs the run its atomicity
 
 The separation is chosen rather than the experiment, and the reasoning is recorded so the unestablished premise is not later read as settled: separating the groups is correct under **both** answers. Where a waiting apply is pending, separation removes a silent-loss path; where it is not, separation costs only the stale plan described below. The experiment would establish whether that cost is necessary, not whether the separation is right. Applies contend with applies; plans contend with plans.
 
-The cost of that separation is stated rather than left to be discovered: a plan computed while another run's apply is pending may be stale by the time it reaches its own apply, and SHALL then be refused. That refusal is the Gated Production Apply Applies the Reviewed Plan requirement's scenario "Applied changes match the approved plan" working exactly as specified — loud, after an approval was granted, and correctable by re-running. It is preferred to a silently cancelled apply, which is the same change not reaching production with nothing said at all.
+The cost of that separation is stated rather than left to be discovered: a plan computed while another run's apply is pending may be stale by the time it reaches its own apply, and SHALL then be refused. That refusal is the Each Stack's Apply Runs Its Own Saved Plan requirement's scenario "Applied changes match the approved plan" working exactly as specified — loud, after an approval was granted, and correctable by re-running. It is preferred to a silently cancelled apply, which is the same change not reaching production with nothing said at all.
 
 State locking alone prevents concurrent state mutation but does not prevent two runs from applying out of order — the later merge's apply may acquire the lock first and be overwritten by the earlier one.
 
@@ -308,7 +232,7 @@ Requiring a branch to be up to date means an Ansible pull request re-runs the Mo
 
 Registering a context is repository settings rather than repository content, so nothing in this repository can verify that it happened — the pipeline's own test suite makes no network call. What that suite SHALL assert instead is that each named workflow is shaped so that it can be registered safely: no workflow-level path filter, and a literal job name to register. It SHALL NOT be written so as to imply it has established more than that.
 
-Every other safeguard in this capability — plan review, the destroy-policy gate, and the approval-gated apply — assumes changes reach `main` through a reviewed pull request. Without branch protection, a direct push to `main` bypasses all of them and triggers an apply.
+Every other safeguard in this capability — plan review, the destroy-policy gate, and the saved-plan apply — assumes changes reach `main` through a pull request. Without branch protection, a direct push to `main` bypasses all of them and triggers an apply. While no stack's GitHub Environment requires a reviewer (see Each Stack's Apply Runs Its Own Saved Plan), the pull request is the only point at which a human decides that a change reaches a stack, so this protection is that decision's only enforcement rather than one of two.
 
 #### Scenario: Direct push to main is rejected
 - **WHEN** a developer attempts to push a commit directly to `main`
@@ -789,7 +713,7 @@ The observer SHALL NOT be a workflow in this repository. A watcher that is itsel
 
 Each such workflow SHALL address its own report by an identifier that is a **literal in the workflow file**, distinct per workflow, so that the obligation is a static read of a committed file. That the repository's schedule-triggered workflows each carry such a report SHALL be asserted by the executable suite required by *The Continuous-Integration Configuration Is Itself Verified* in this capability — a scheduled workflow added later without one is a pull request that fails, not a gap discovered by a reader.
 
-The credential that report is sent under SHALL be repository-scoped and SHALL NOT be an Environment secret. Secrets on the `main-production` Environment are readable only by a job that declares that Environment, and such a job waits on required-reviewer approval per *Gated Production Apply Applies the Reviewed Plan* in this capability. An alarm that waits for a human to approve its own delivery is not an alarm.
+The credential that report is sent under SHALL be repository-scoped and SHALL NOT be an Environment secret. Secrets on a stack's Environment are readable only by a job that declares that Environment, and such a job waits on that Environment's protection rules per *Each Stack's Apply Runs Its Own Saved Plan* in this capability — which may or may not require a reviewer, by a repository setting no file here can see. An alarm whose delivery a settings change could make wait for a human's approval is not an alarm.
 
 The report SHALL be emitted from a job that runs whatever the outcome of the rest of the workflow, and that depends on every other job in it. A report emitted only on the success path leaves an early failure to be caught by the observer's silence timeout, which is slower than the failure signal that was available at the time.
 
@@ -1007,3 +931,83 @@ A stack excluded by an optional field it declares is not a skipped stack in that
 - **WHEN** two stacks declare the same Ansible group and both opt in to the platform deploy, and only one of the two hosts enumerates the platform application among its deploy-key authorisations
 - **THEN** the required status check SHALL fail for the stack whose host does not, naming that stack and the host vars file expected of it
 - **AND** the authorisation present on the other host SHALL NOT be read as satisfying it
+
+### Requirement: Each Stack's Apply Runs Its Own Saved Plan
+`terraform apply` against a stack SHALL run only after a pull request is merged to `main`, SHALL attach to that stack's own GitHub Environment, and SHALL apply a **saved plan file produced before that Environment's protection rules were satisfied** rather than recomputing a plan afterwards. This holds whatever those rules are, including none.
+
+Every stack's apply job SHALL declare an `environment:`. Whether that pauses for a human is a property of the GitHub Environment's protection rules — repository settings, which no file in this repository can verify — and not of the workflow. **No stack's Environment is required to require a reviewer.** Whether one does is a repository setting this requirement does not fix, and the reasoning for running without one — a single operator reads the pull-request plan before merging, so the merge is the approval and a second approval of the same diff by the same person adds nothing — is recorded with its date in the design of the change `rename-the-requirements-that-read-narrower-than-they-are` (decision 1). Where an Environment requires none, the human decision is the merge of a pull request that showed the plan (see Pull Request Plan Visibility), under Branch Protection on the Default Branch; what bounds the apply that follows is that it runs only a plan that passed every check its plan job performs, including the Destroy Policy Gate, with a write credential confined to that stack's Environment (see Credential Scoping by Privilege) and able to reach only that stack's Hetzner project (see Each Stack Has a Dedicated Hetzner Cloud Project, `iac-state-management`). A stack whose Environment requires no reviewer is gated in that sense. The workflow SHALL be the same whichever setting an Environment has, so that reinstating a reviewer is a repository setting and requires no change here.
+
+The apply workflow SHALL be structured as two jobs per stack in a single run:
+
+1. A **plan job** that declares no `environment:`, runs `terraform plan -out=tfplan`, writes the human-readable plan to the run's job summary, and uploads `tfplan` as a workflow artifact.
+2. An **apply job** that depends on the plan job, declares that stack's `environment:`, and on satisfaction of its protection rules downloads `tfplan` and runs `terraform apply tfplan`.
+
+This ensures that what is applied is exactly the diff the run displayed, and that a reviewer, where an Environment requires one, approves that diff rather than a promise of one. A workflow that approves first and plans afterwards gives any reviewer no diff to evaluate, and a plan computed later may differ from the one shown on the pull request due to the merge commit, intervening drift, or a provider version change.
+
+**A stack SHALL be applied only where its own plan was produced, and a stack whose plan failed SHALL NOT prevent any other stack from being applied.** These are one obligation because a single mechanism decides both, and the two failures it stands between are opposite: an apply stage that begins for a stack with no saved plan starts that stack's apply job — and, where its Environment requires a reviewer, raises an approval request — with nothing to apply, which this requirement forbids by name; an apply stage that waits on the plan stage as a whole stops every stack when any one of them fails, so a correct change does not reach production because an unrelated stack is broken.
+
+Declaring the apply stage dependent on the plan stage is therefore **not sufficient**, and the reason is mechanical rather than stylistic: such a dependency is scoped to the stage, not to the stack, so it cannot distinguish *this* stack's plan from another's. The set of stacks to apply SHALL instead be resolved from which stacks actually produced a saved plan.
+
+**A stack counts as having produced a saved plan only where every check its plan job performs has passed.** The saved plan's *existence* is not that fact and SHALL NOT be substituted for it: the Destroy Policy Gate runs inside the plan job and after the plan exists, so a plan the gate refused is a plan that was produced and must not be applied. Reading existence alone would leave the gate defeated for exactly the plans it exists to stop — and where no Environment requires a reviewer, nothing after the gate would stop them either. Where the resolution is made by observing an artifact, the artifact SHALL therefore be published only after every such check has passed, and unconditionally on their having passed — never on the plan job having merely reached that point.
+
+That resolution SHALL run outside any GitHub Environment, since it decides which Environments the run will ask for and so cannot be gated on one of them.
+
+It SHALL fail closed in the same sense the affected-stack resolution above does, and with the same distinction: where the set can be neither read as a valid set nor read as an explicit empty one, the workflow SHALL fail with a message identifying that resolution as the cause. An **explicitly empty** planned set is not that case and SHALL NOT fail the run — a merge matching this workflow's path filter while affecting no stack reaches the apply stage with nothing to apply, and that is the correct outcome rather than an error.
+
+The apply stage SHALL NOT reach its conclusion through the plan stage's aggregate result. A dependency whose outcome propagates the plan stage's result reinstates exactly the coupling this obligation removes, and does so while every other part of the mechanism appears correct — the resolution runs, the set is right, and the apply stage is skipped anyway.
+
+The apply workflow SHALL be triggered only by pushes that can affect the Terraform configuration, identified by a workflow-level path filter. **A stack SHALL enter the run only where the merge could affect that stack**, determined by the same path rule the Pull Request Plan Visibility requirement states: a change under `terraform/modules/` affects every stack, a change under `terraform/stacks/<name>/` affects only that stack. A merge that cannot change a stack's infrastructure SHALL NOT start that stack's apply job, and so SHALL NOT raise its Environment approval request where one is required. An approval prompt that appears with nothing to approve trains the approver to grant it without reading, which defeats the gate it exists to enforce; out-of-band divergence remains covered by scheduled drift detection rather than by an apply per merge.
+
+The set of affected stacks SHALL be resolved fail-closed, and this workflow runs on `push`, where no pull-request diff is available and the base of the comparison may be absent — a first push to a branch, a force-push, or a merge whose `before` commit no longer resolves. Where that set cannot be determined, the workflow SHALL fail with a message identifying the resolution as the cause. Resolving it to the empty set instead would apply nothing for a merge that did change infrastructure, report a green run, and leave the divergence to be found by the next nightly drift sweep.
+
+This path filter is permissible **only** because the apply workflow is not a required status check. Any workflow that is registered as a required check SHALL NOT be path-filtered at the workflow level — see the Required Status Checks Report on Every Pull Request requirement, whose constraint is the opposite of this one and takes precedence for those workflows. There is more than one such workflow, and the constraint holds of each.
+
+Because a saved plan file stores sensitive values in cleartext, the `tfplan` artifact SHALL be treated as a secret: retention SHALL be set to the shortest workable period, the artifact SHALL be named per stack so that one stack's plan cannot be applied to another, and the artifact SHALL NOT be produced in a public repository without symmetric encryption using a key held in repository secrets.
+
+#### Scenario: The apply waits only on its own Environment's protection rules
+- **WHEN** a pull request changing `terraform/stacks/main-production/` is merged to `main`
+- **THEN** the apply job SHALL attach to the `main-production` GitHub Environment and SHALL run `terraform apply` once that Environment's protection rules are satisfied — immediately, where they require no reviewer — applying the saved plan that stack's plan job produced
+
+#### Scenario: Reinstating a reviewer needs no change to the workflow
+- **WHEN** a stack's GitHub Environment is given a required reviewer, or has one removed
+- **THEN** no file under `.github/workflows/` SHALL need to change for the apply job to wait for that reviewer, or to stop waiting
+
+#### Scenario: A merge affecting one environment raises no other environment's approval
+- **WHEN** a pull request changing only `terraform/stacks/main-staging/` is merged to `main`
+- **THEN** no `main-production` Environment approval SHALL be requested, and the `main-production` stack SHALL NOT be planned or applied by that run
+
+#### Scenario: A shared module change reaches every environment
+- **WHEN** a pull request changing a file under `terraform/modules/` is merged to `main`
+- **THEN** each stack SHALL be planned and applied under its own GitHub Environment's protection rules
+
+#### Scenario: A plan its own gate refused is not applied
+- **WHEN** a stack's plan job produces a plan and then fails one of that job's own checks, such as the Destroy Policy Gate
+- **THEN** that stack SHALL NOT be applied and SHALL NOT raise its Environment's approval request, because a plan that exists is not thereby a plan that passed
+
+#### Scenario: One environment's failed plan does not block another's apply
+- **WHEN** a merge affects two stacks and one of them fails to plan
+- **THEN** the other stack SHALL still be applied under its own GitHub Environment's protection rules, and no approval SHALL be requested for the stack whose plan failed
+
+#### Scenario: An unresolvable set of planned environments fails the run
+- **WHEN** which stacks produced a saved plan cannot be determined
+- **THEN** the workflow SHALL fail with a message identifying that resolution as the cause, and SHALL NOT proceed as though no stack had been planned
+
+#### Scenario: Reviewer sees the exact diff before approving
+- **WHEN** an apply job is pending approval
+- **THEN** the completed plan job's summary SHALL already display the full plan output for the merge commit and identify which stack it belongs to, so the reviewer can read the pending changes before granting approval
+
+#### Scenario: Applied changes match the approved plan
+- **WHEN** the apply job runs, after whatever approval its Environment requires — none, where it requires no reviewer
+- **THEN** it SHALL apply the saved `tfplan` artifact produced by the plan job for that same stack, and SHALL error rather than apply divergent changes if remote state has changed since that plan was saved
+
+#### Scenario: Apply credentials are inaccessible before approval
+- **WHEN** an apply workflow run is pending approval
+- **THEN** the read-write `HCLOUD_TOKEN` scoped to that stack's GitHub Environment SHALL NOT be readable by the workflow job until approval is granted
+
+#### Scenario: An unresolvable set of affected environments fails the run
+- **WHEN** a merge's set of affected stacks cannot be determined, because the resolution step did not conclude or produced a value that is neither a valid set nor an explicit empty one
+- **THEN** the workflow SHALL fail with a message identifying that resolution as the cause, and SHALL NOT proceed as though no stack were affected
+
+#### Scenario: A merge that cannot change infrastructure raises no approval request
+- **WHEN** a pull request changing only documentation, Ansible or platform files is merged to `main`
+- **THEN** the apply workflow SHALL NOT run, and no Environment approval SHALL be requested

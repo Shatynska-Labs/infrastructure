@@ -11,12 +11,12 @@ Services common to the whole server (reverse proxy, shared database, and — whe
 - **WHEN** a new application is deployed to the server
 - **THEN** it SHALL reuse the existing platform-managed reverse proxy rather than defining its own
 - **AND** for any **non-durable** data it keeps in a relational database on this host, it SHALL reuse the platform-managed database rather than defining a PostgreSQL container of its own
-- **AND** any other store it persists on this host is governed by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) rather than by this scenario
+- **AND** any other store it persists on this host is governed by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) rather than by this scenario
 
 ### Requirement: Single Shared PostgreSQL Instance, Per-Application Databases
-The platform stack SHALL run one shared PostgreSQL instance, and the data kept in it SHALL be limited to **non-durable application data**: technical or temporary records whose loss is tolerable to the application that wrote them, or data admitted under the staging rehearsal-data policy below, whose loss is tolerable to the operator. An application that keeps data of that class **in a relational database** on this host SHALL be given its own database within that shared instance rather than running a PostgreSQL container of its own. A non-relational store — a cache, a queue file, an upload directory — is not in scope for this requirement at all, and falls to *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) instead. An application whose data is **durable** — data whose loss would not be tolerable — SHALL NOT keep it in the shared instance under any circumstances. That is unconditional, and it is what makes this instance classifiable as needing no backup at all. Elsewhere on this host, durable data is governed by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which admits it only where the logical backup and rehearsed restore it requires are already in place. Absent those, durable application data belongs in an external managed service that owns its own backups, and that is the expected answer rather than the exception.
+The platform stack SHALL run one shared PostgreSQL instance, and the data kept in it SHALL be limited to **non-durable application data**: technical or temporary records whose loss is tolerable to the application that wrote them, or data admitted under the staging rehearsal-data policy below, whose loss is tolerable to the operator. An application that keeps data of that class **in a relational database** on this host SHALL be given its own database within that shared instance rather than running a PostgreSQL container of its own. A non-relational store — a cache, a queue file, an upload directory — is not in scope for this requirement at all, and falls to *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) instead. An application whose data is **durable** — data whose loss would not be tolerable — SHALL NOT keep it in the shared instance under any circumstances. That is unconditional, and it is what makes this instance classifiable as needing no backup at all. Elsewhere on this host, durable data is governed by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which admits it only where the logical backup and rehearsed restore it requires are already in place. Absent those, durable application data belongs in an external managed service that owns its own backups, and that is the expected answer rather than the exception.
 
-The instance exists so that several small services can share one PostgreSQL rather than each running theirs, and this scoping is what makes the absence of any backup of it a decision rather than an oversight. The corresponding obligation is recorded as *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which states what becomes owed if durable data ever does land here.
+The instance exists so that several small services can share one PostgreSQL rather than each running theirs, and this scoping is what makes the absence of any backup of it a decision rather than an oversight. The corresponding obligation is recorded as *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`), which states what becomes owed if durable data ever does land here.
 
 This requirement binds when an application actually keeps data on this host. An application that keeps none is not in scope for it and is not owed a database.
 
@@ -40,9 +40,9 @@ How a database and its role are provisioned inside the instance, and how its pas
 
 #### Scenario: An application needs durable storage
 - **WHEN** an application needs to store data whose loss would not be tolerable
-- **THEN** it SHALL use an external managed service that owns its own backups, unless the logical backup and rehearsed restore required by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are already in place
+- **THEN** it SHALL use an external managed service that owns its own backups, unless the logical backup and rehearsed restore required by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are already in place
 - **AND** it SHALL NOT keep that data in the shared PostgreSQL instance, under any circumstances, whether or not such a backup exists
-- **AND** it SHALL NOT keep that data in a PostgreSQL container of its own on this host either, unless the logical backup and rehearsed restore required by *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are in place before it lands
+- **AND** it SHALL NOT keep that data in a PostgreSQL container of its own on this host either, unless the logical backup and rehearsed restore required by *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) are in place before it lands
 
 #### Scenario: An application's data divides into durable and non-durable parts
 - **WHEN** an application is given a database in the shared instance and some of its relational data is durable
@@ -127,9 +127,11 @@ The platform stack SHALL collect metrics from the shared PostgreSQL instance def
 - **THEN** metrics for the shared PostgreSQL instance SHALL be queryable
 
 ### Requirement: Metrics-Based Alerting Covers Host and Service Health
-The platform stack SHALL evaluate alert rules covering, at minimum: per-application HTTP error rate, container crash-looping or repeated restarts, container out-of-memory kills, and host resource pressure (disk, CPU, memory). An alert SHALL be based on collected metrics, not on parsing container log content.
+The platform stack SHALL evaluate alert rules covering, at minimum: per-application HTTP error rate, container crash-looping or repeated restarts, container out-of-memory kills, a container approaching its memory limit, and host resource pressure (disk, CPU, memory). An alert SHALL be based on collected metrics, not on parsing container log content.
 
 An alert rule whose subject is a container SHALL select only series that identify one. The container metrics the platform stack collects are reported per control group, and a host runs many control groups that are not containers — system services, login sessions, and whatever else the init system supervises — whose ordinary starting and stopping is not an event this alerting exists to report. A rule that does not exclude them reports their churn as a container incident, and does so in a notification that can name no container, because those series carry no container name to put in it.
+
+A container approaching its memory limit is one whose memory working set stays above a configured fraction of the memory limit it declares, for a sustained period. A container that declares no memory limit has none to approach, and SHALL NOT raise this alert, however much memory it uses; host memory pressure is what covers it.
 
 #### Scenario: Sustained per-application error rate triggers an alert
 - **WHEN** an application's HTTP 5xx rate, as observed via Traefik's metrics, exceeds a configured threshold for a sustained period
@@ -138,6 +140,14 @@ An alert rule whose subject is a container SHALL select only series that identif
 #### Scenario: A crash-looping container triggers an alert
 - **WHEN** any container on the host restarts repeatedly within a short window, or is OOM-killed
 - **THEN** an alert SHALL fire identifying that container by name
+
+#### Scenario: A container approaching its memory limit triggers an alert
+- **WHEN** any container on the host that declares a memory limit, whether a platform service or an application's container, holds its memory working set above the configured fraction of that limit for a sustained period
+- **THEN** an alert SHALL fire identifying that container by name, before the limit is reached and the container is killed
+
+#### Scenario: A container with no memory limit raises no near-limit alert
+- **WHEN** a container that declares no memory limit uses any amount of memory
+- **THEN** the near-limit alert SHALL NOT fire for it
 
 #### Scenario: A control group that is not a container raises no container alert
 - **WHEN** a control group on the host that is not a container — a system service restarted by an unattended upgrade, or a login session's control group created and destroyed by repeated short-lived logins — starts repeatedly within the same window that would raise the crash-looping alert for a container
@@ -251,7 +261,7 @@ This requirement covers a service's own startup readiness. It does NOT require a
 ### Requirement: Shared-Stack Service Images Are Pinned to an Exact Release
 Every service defined in the shared platform Compose stack SHALL declare its container image by an exact release — an immutable content digest, or the tag its publisher assigns to one release and does not repoint at a later one — and SHALL NOT declare it by a tag the publisher continues to repoint as new releases are published.
 
-The stack is deployed by re-running the deploy pipeline against whatever the tag resolves to at that moment, so a repointed tag makes the version actually running a function of when the last deploy happened rather than of what is committed. The pipeline's approver sees the exact diff before approving, and a version change that leaves no diff is a change that reaches production without passing that gate.
+The stack is deployed by re-running the deploy pipeline against whatever the tag resolves to at that moment, so a repointed tag makes the version actually running a function of when the last deploy happened rather than of what is committed. Whoever decides that a change reaches production — the merger of its pull request, and the Environment's reviewer where one is required — sees the exact diff before deciding, and a version change that leaves no diff is a change that reaches production without passing that decision.
 
 Which tags float is a property of the publisher, not of the tag's shape. Publishers here differ: most release `MAJOR.MINOR.PATCH`, so a two-component tag of theirs is a series that floats; PostgreSQL's release version has two components, so `postgres:16` floats while `postgres:16.15` is a release. No rule stated over the shape of a tag alone can therefore decide the question for every image, and this requirement SHALL NOT be restated as one that does.
 
@@ -276,8 +286,8 @@ This mirrors the pinning obligation `iac-cicd-pipeline` already places on the co
 
 #### Scenario: A version change is visible to the deploy approver
 - **WHEN** the version of a shared-stack service changes
-- **THEN** that change SHALL appear as a committed diff in the stack definition, so the approver of the gated deploy sees which version they are approving
-- **AND** this scenario states why the requirement above matters rather than imposing a new obligation: it is already discharged by `iac-platform-deploy-pipeline`'s "Reviewer Sees the Exact Diff Before Approving" requirement, and needs no separate mechanism
+- **THEN** that change SHALL appear as a committed diff in the stack definition, so whoever decides the change — at the merge, and at the deploy where its Environment requires a reviewer — sees which version they are deciding on
+- **AND** this scenario states why the requirement above matters rather than imposing a new obligation: it is already discharged by the pull request's committed diff at the merge, and, where an Environment requires a reviewer, by `iac-platform-deploy-pipeline`'s "Reviewer Sees the Exact Diff Before Approving" requirement, and needs no separate mechanism
 
 ### Requirement: An Expiring TLS Certificate Is Alerted On Before It Expires
 The platform stack SHALL alert when a TLS certificate the shared reverse proxy serves is approaching expiry, with enough lead time remaining to reissue it before any client is affected. The notification a recipient actually receives SHALL identify which certificate is affected, including when more than one is approaching expiry at the same time.
@@ -342,7 +352,7 @@ Whether an application actually consults the announcement is that application's 
 - **THEN** this requirement SHALL be read as unmet by that procedure
 
 ### Requirement: A Backed-Up Store's Backup Age Is Alerted On
-The platform stack SHALL collect, from each application's own metrics directory on the host's data volume, the age of that application's backups, and SHALL alert when a backup is overdue. This is what *No Store on This Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) relies on for a store admitted under its fallback: a backup that stops does so silently, and a restore rehearsed once does not recover data the backup never took.
+The platform stack SHALL collect, from each application's own metrics directory on the host's data volume, the age of that application's backups, and SHALL alert when a backup is overdue. This is what *No Store on Any Host Holds Data Requiring Backup* (`openspec/specs/iac-safety-hardening/spec.md`) relies on for a store admitted under its fallback: a backup that stops does so silently, and a restore rehearsed once does not recover data the backup never took.
 
 **Collection** SHALL be by node-exporter's textfile collector, reading `*.prom` files from every `/mnt/main/applications/<application>/metrics` directory through node-exporter's existing read-only mount of the host's root filesystem. No monitoring service SHALL be attached to a network an application joins for this purpose, consistent with *Monitoring Services Are Not Reachable From Application Containers*. An application writes its files into its own directory and never reaches a monitoring service.
 
@@ -387,3 +397,26 @@ The application SHALL write each file atomically — to a name not ending in `.p
 #### Scenario: Collection attaches no monitoring service to the application network
 - **WHEN** the committed platform stack definition is read
 - **THEN** node-exporter SHALL read the application metrics directories through its read-only root filesystem mount, and SHALL NOT be attached to `platform_edge`
+
+### Requirement: Shared-Stack Services Declare a Memory Limit
+Every service in the shared platform Compose stack SHALL declare a memory limit and SHALL be denied swap beyond it, so that no one platform service can take the host's memory from every other container on it, and a service reaching its limit has a process killed instead of moving its excess into the host's shared swap. This requirement does not require a CPU limit, and does not govern an application's own containers.
+
+#### Scenario: Every shared-stack service declares a bounded memory limit
+- **WHEN** the shared platform Compose stack's definition is read
+- **THEN** every service in it SHALL declare a memory limit, and SHALL declare no swap allowance beyond that limit
+
+#### Scenario: A platform service exceeding its limit does not starve the host
+- **WHEN** a platform service's memory use grows past its declared limit
+- **THEN** the kernel SHALL kill a process within that service rather than within any other container, and the memory available to every other container on the host SHALL NOT be consumed by it
+- **AND** where the process killed is the service's main process, the service SHALL be restarted under its restart policy
+
+#### Scenario: A newly added shared-stack service declares a memory limit
+- **WHEN** a new service is added to the shared platform Compose stack
+- **THEN** its definition SHALL include a memory limit and no swap allowance beyond it, and not be left unbounded
+
+### Requirement: Shared-Stack Memory Limits Are Sized From Observation
+Each shared-stack service's memory limit SHALL be derived from that service's observed memory working set on the hosts running the stack, or, where its memory need is fixed by its own configuration rather than shown by its usage, from that configuration; never guessed. The figures a limit was derived from SHALL be recorded where it is declared, so a later resizing starts from evidence.
+
+#### Scenario: A limit's evidence is recorded beside it
+- **WHEN** a shared-stack service's memory limit is read in the Compose stack's definition
+- **THEN** the observed peak or the configuration it was derived from, and when that was read, SHALL be recorded beside it

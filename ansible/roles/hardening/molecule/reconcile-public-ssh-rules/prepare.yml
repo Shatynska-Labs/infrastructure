@@ -1,0 +1,76 @@
+---
+# Fixture: a host whose UFW already carries public SSH rules the configured
+# list does not name, in every shape design.md Decision 2 says the reconcile
+# must recognise -- a sourced rule, a source-less one, a protocol-less one and
+# the `OpenSSH` application profile -- plus a rule for a source the list DOES
+# name, and a non-SSH rule from a stale source.
+#
+#   198.51.100.0/24 -> 22/tcp      stale, sourced          (SPECIFIED: "a rule
+#                                  admitting SSH from a source neither in that
+#                                  list nor the tailnet range SHALL be removed")
+#   22/tcp, no source              stale, source-less      (DERIVED shape,
+#                                  design.md Decision 2: treated as Anywhere)
+#   192.0.2.0/24 -> 22, any proto  stale, protocol-less    (DERIVED shape, same)
+#   OpenSSH profile                stale, profile          (DERIVED shape, same)
+#   203.0.113.0/24 -> 22/tcp       in the list             (SPECIFIED: "every
+#                                  rule for a source in the list SHALL be
+#                                  present")
+#   198.51.100.0/24 -> 8080/tcp    not SSH                 (DERIVED, design.md
+#                                  Decision 2: "Scope is deliberately port 22
+#                                  only")
+#
+# The rules are added while UFW is still inactive, which UFW permits; the role
+# enables it. The fixture is read back with the same reader verify.yml uses
+# before the role runs, so a removal in verify.yml cannot be a rule the fixture
+# never added.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install UFW and the SSH server whose application profile the fixture uses
+      ansible.builtin.apt:
+        name:
+          - ufw
+          - openssh-server
+        state: present
+        update_cache: true
+
+    - name: Add the fixture's UFW rules
+      ansible.builtin.command: "ufw {{ item }}"
+      loop:
+        - allow from 198.51.100.0/24 to any port 22 proto tcp
+        - allow 22/tcp
+        - allow from 192.0.2.0/24 to any port 22
+        - allow OpenSSH
+        - allow from 203.0.113.0/24 to any port 22 proto tcp
+        - allow from 198.51.100.0/24 to any port 8080 proto tcp
+      changed_when: true
+
+    - name: Read the UFW rules admitting SSH
+      ansible.builtin.script: ssh_rules.py
+      args:
+        executable: python3
+      register: hardening_fixture_ssh_rules_raw
+      changed_when: false
+
+    - name: Read every UFW rule
+      ansible.builtin.command: ufw show added
+      register: hardening_fixture_ufw_added
+      changed_when: false
+
+    - name: Assert the fixture's rules are in place and recognised as admitting SSH
+      vars:
+        rules: "{{ hardening_fixture_ssh_rules_raw.stdout | from_json | map(attribute='rule') | list }}"
+      ansible.builtin.assert:
+        that:
+          - "'ufw allow from 198.51.100.0/24 to any port 22 proto tcp' in rules"
+          - "'ufw allow 22/tcp' in rules"
+          - "'ufw allow from 192.0.2.0/24 to any port 22' in rules"
+          - "'ufw allow OpenSSH' in rules"
+          - "'ufw allow from 203.0.113.0/24 to any port 22 proto tcp' in rules"
+          - "'ufw allow from 198.51.100.0/24 to any port 8080 proto tcp' in hardening_fixture_ufw_added.stdout"
+        fail_msg: >-
+          The fixture's rules are not all present, or the reader does not
+          recognise them, before the role runs (SSH rules read:
+          {{ rules }}; all rules: {{ hardening_fixture_ufw_added.stdout }}). A removal
+          observed in verify.yml would then establish nothing.

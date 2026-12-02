@@ -9,7 +9,7 @@
 # classification.
 #
 # Requirements traced:
-#   - *Volume Attached to Prod Server at Creation*
+#   - *Volume Attached to Its Server at Creation*
 #     (openspec/specs/iac-data-volumes/spec.md): "a volume created with its
 #     server enabled takes its location from that server, and one created
 #     without takes the declared value"; "Hetzner's client refuses a volume

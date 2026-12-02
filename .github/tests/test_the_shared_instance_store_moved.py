@@ -217,22 +217,16 @@ EXEMPT_WHOLE_PATHS: dict[str, str] = {
 # `alert-on-the-exporter-being-unable-to-read-postgres`, which is present-tense
 # and becomes false when this change lands. A whole-path exemption on that file
 # would be green over both, and the second is the one this change's own task
-# list exists to correct. The dated line now sits in its own entry's file,
-# which `move-the-backlog-into-entry-files` (design D3) named here.
+# list exists to correct. The dated line then sat in its own entry's file,
+# which `move-the-backlog-into-entry-files` (design D3) named here; that entry
+# was deleted when `rename-the-requirements-that-read-narrower-than-they-are`
+# was archived, so no line is exempt now and the mechanism is kept empty.
 #
 # The marker is a substring that must appear ON THE SAME LINE as the needle.
 # It is read as a plain substring rather than as a pattern, and the assertion
 # below reports an exemption whose marker no longer sits on a line carrying a
 # needle, so an exemption cannot outlive the occurrence it describes.
-EXEMPT_LINES: tuple[tuple[str, str, str], ...] = (
-    (
-        "docs/backlog/rename-the-requirements-that-read-narrower-than-they-are.md",
-        "so it holds stores:",
-        "records what the staging host held on 2026-09-13, by the name it held "
-        "it under on that date. Editing it would make it say something that was "
-        "not observed",
-    ),
-)
+EXEMPT_LINES: tuple[tuple[str, str, str], ...] = ()
 
 
 # --------------------------------------------------------------------------

@@ -54,13 +54,8 @@ variable "ssh_key_id" {
 }
 
 variable "ssh_allowed_cidrs" {
-  description = "Source CIDRs allowed to reach the server over SSH (port 22). Must not include 0.0.0.0/0 or ::/0 — see the open question in the bootstrap-hetzner-iac design doc."
+  description = "Source CIDRs allowed to reach the server over SSH (port 22) from the public internet. Empty closes public SSH: no rule is created and the host is reached over the tailnet only, which this firewall does not gate. Widened only while bootstrapping a host (docs/bootstrap-a-new-host.md). Must not include 0.0.0.0/0 or ::/0."
   type        = list(string)
-
-  validation {
-    condition     = length(var.ssh_allowed_cidrs) > 0
-    error_message = "ssh_allowed_cidrs must not be empty — a server firewall with no SSH rule at all would lock out access; specify at least one real source CIDR."
-  }
 
   validation {
     condition     = !contains(var.ssh_allowed_cidrs, "0.0.0.0/0") && !contains(var.ssh_allowed_cidrs, "::/0")

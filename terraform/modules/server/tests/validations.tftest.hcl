@@ -52,18 +52,6 @@ run "plan_rejects_blank_environment" {
   ]
 }
 
-run "plan_rejects_empty_ssh_allowed_cidrs" {
-  command = plan
-
-  variables {
-    ssh_allowed_cidrs = []
-  }
-
-  expect_failures = [
-    var.ssh_allowed_cidrs,
-  ]
-}
-
 run "plan_rejects_ssh_open_to_all_ipv4" {
   command = plan
 

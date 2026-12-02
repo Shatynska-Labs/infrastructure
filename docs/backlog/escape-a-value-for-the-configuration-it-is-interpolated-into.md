@@ -2,6 +2,7 @@
 kind: change
 waits_on: []
 design_with: []
+workstream: deliver-platform-secrets-intact-and-rotate-them-cleanly
 recorded_by: render-the-env-file-so-a-secret-survives-it
 re_checked: 2026-11-30
 ---

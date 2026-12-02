@@ -2,7 +2,7 @@
 kind: change
 waits_on: []
 design_with: []
-workstream: none
+workstream: deliver-platform-secrets-intact-and-rotate-them-cleanly
 recorded_by: make-a-rotated-secret-reach-the-running-service
 re_checked: 2026-11-30
 ---

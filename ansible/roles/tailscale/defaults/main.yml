@@ -3,4 +3,6 @@
 # (Ansible Vault or a run-time variable, per tasks.md 1.2). This is a
 # genuine secret (grants tailnet-join capability), unlike the deploy
 # account's own public keys (deploy_user's deploy_apps) -- there is no
-# safe default for it.
+# safe default for it. It is read only on a run that joins the tailnet, and
+# on such a run an unsupplied or blank key is reported by name -- see
+# "Fail loudly if the auth key was not supplied ..." in tasks/main.yml.

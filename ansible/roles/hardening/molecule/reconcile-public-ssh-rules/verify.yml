@@ -1,0 +1,114 @@
+---
+# Provenance of each assertion (full classification in the change
+# close-public-ssh-and-manage-sshd-explicitly's test-plan.md):
+#
+#   after the converge with ["203.0.113.0/24"]:
+#   UFW active, 22/tcp sources     SPECIFIED -- "A stale public SSH rule is
+#   == {list, tailnet}             removed by a converge" (stale absent,
+#                                  tailnet present, every listed source
+#                                  present), "Public-interface SSH restriction
+#                                  is unaffected" ("exactly the sources in
+#                                  hardening_ssh_allowed_cidrs and no others"),
+#                                  and "A bootstrap converge admits the
+#                                  operator's range for that run" (the range
+#                                  is admitted with UFW enabled).
+#   no Anywhere source             SPECIFIED -- a source-less rule's source is
+#                                  in neither the list nor the tailnet range;
+#                                  its recognition is DERIVED (design.md D2).
+#   8080 rule still present        DERIVED -- design.md Decision 2's port-22
+#                                  scope.
+#
+#   after a second role run with []:
+#   203.0.113.0/24 no longer       SPECIFIED -- "The next pipeline converge
+#   admitted; tailnet still is     closes the bootstrap's rule".
+#   8080 rule still present        DERIVED -- as above.
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    tailnet_range: 100.64.0.0/10
+    bootstrap_range: 203.0.113.0/24
+    unrelated_rule: ufw allow from 198.51.100.0/24 to any port 8080 proto tcp
+  tasks:
+    - name: Read the UFW rules admitting SSH after the bootstrap converge
+      ansible.builtin.script: ssh_rules.py
+      args:
+        executable: python3
+      register: hardening_ssh_rules_raw
+      changed_when: false
+
+    - name: Get UFW status after the bootstrap converge
+      ansible.builtin.command: ufw status
+      register: hardening_ufw_status
+      changed_when: false
+
+    - name: Read every UFW rule after the bootstrap converge
+      ansible.builtin.command: ufw show added
+      register: hardening_ufw_added
+      changed_when: false
+
+    - name: Assert UFW is enabled, so the admitted range is in force
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' in hardening_ufw_status.stdout"
+        fail_msg: "UFW is not active after the converge: {{ hardening_ufw_status.stdout }}"
+
+    - name: Assert SSH is admitted from exactly the configured range and the tailnet
+      vars:
+        sources: "{{ hardening_ssh_rules_raw.stdout | from_json | map(attribute='source') | unique | sort }}"
+      ansible.builtin.assert:
+        that:
+          - sources == ([bootstrap_range, tailnet_range] | sort)
+        fail_msg: >-
+          After a converge with hardening_ssh_allowed_cidrs =
+          [{{ bootstrap_range }}], UFW admits SSH (22/tcp) from {{ sources }}
+          (rules: {{ hardening_ssh_rules_raw.stdout }}). It SHALL admit it from
+          exactly {{ bootstrap_range }} and {{ tailnet_range }}: every stale
+          rule prepare.yml added -- 198.51.100.0/24, the source-less 22/tcp,
+          192.0.2.0/24 without a protocol, and the OpenSSH profile -- removed,
+          and the listed and tailnet rules present.
+
+    - name: Assert the non-SSH rule from a stale source was left alone
+      ansible.builtin.assert:
+        that:
+          - unrelated_rule in hardening_ufw_added.stdout
+        fail_msg: >-
+          '{{ unrelated_rule }}' is gone. The reconcile is scoped to port 22
+          (design.md Decision 2): rules for other ports belong to other roles
+          or operators.
+
+    # --- The next pipeline converge, with the committed empty list. A second
+    #     role invocation inside verify, so Molecule's idempotence check never
+    #     sees it.
+    - name: Re-apply the hardening role with the committed, empty list
+      ansible.builtin.include_role:
+        name: hardening
+      vars:
+        hardening_ssh_allowed_cidrs: []
+        hardening_automatic_reboot: false
+
+    - name: Read the UFW rules admitting SSH after the closing converge
+      ansible.builtin.script: ssh_rules.py
+      args:
+        executable: python3
+      register: hardening_ssh_rules_closed_raw
+      changed_when: false
+
+    - name: Read every UFW rule after the closing converge
+      ansible.builtin.command: ufw show added
+      register: hardening_ufw_added_closed
+      changed_when: false
+
+    - name: Assert the bootstrap's range is closed and the tailnet still admitted
+      vars:
+        sources: "{{ hardening_ssh_rules_closed_raw.stdout | from_json | map(attribute='source') | unique | sort }}"
+      ansible.builtin.assert:
+        that:
+          - sources == [tailnet_range]
+          - unrelated_rule in hardening_ufw_added_closed.stdout
+        fail_msg: >-
+          After the next converge with hardening_ssh_allowed_cidrs = [], UFW
+          admits SSH from {{ sources }} (rules:
+          {{ hardening_ssh_rules_closed_raw.stdout }}). The bootstrap's
+          {{ bootstrap_range }} rule SHALL be removed, {{ tailnet_range }}
+          SHALL remain, and the port-8080 rule SHALL be untouched.

@@ -1,0 +1,38 @@
+---
+# Rule shapes the reconcile has to read correctly, beyond the plain ones in
+# reconcile-public-ssh-rules:
+#   20:30/tcp                   a range covering 22             -> removed
+#   22/tcp with a comment that  a trailing comment, and " from " -> removed
+#     itself says "from ..."    inside it, which is not a source
+#   from 198.51.100.0/24 port   a SOURCE port of 22, which      -> kept
+#     22 (no `to`)              admits nothing to sshd
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install UFW
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+        update_cache: true
+
+    - name: Add the fixture's UFW rules
+      ansible.builtin.command: "ufw {{ item }}"
+      loop:
+        - allow 20:30/tcp
+        - allow 22/tcp comment 'from 203.0.113.7 legacy'
+        - allow from 198.51.100.0/24 port 22
+      changed_when: true
+
+    - name: Read every UFW rule
+      ansible.builtin.command: ufw show added
+      register: hardening_fixture_ufw_added
+      changed_when: false
+
+    - name: Assert the fixture's rules are in place before the role runs
+      ansible.builtin.assert:
+        that:
+          - "'ufw allow 20:30/tcp' in hardening_fixture_ufw_added.stdout"
+          - "'legacy' in hardening_fixture_ufw_added.stdout"
+          - "'ufw allow from 198.51.100.0/24 port 22' in hardening_fixture_ufw_added.stdout"
+        fail_msg: "The fixture's rules are not all present: {{ hardening_fixture_ufw_added.stdout }}"

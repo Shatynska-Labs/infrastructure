@@ -2,6 +2,7 @@
 kind: change
 waits_on: []
 design_with: [bind-the-galaxy-name-resolution-to-ansible-itself]
+workstream: make-molecule-ci-test-every-scenario-on-the-hosts-release
 recorded_by: unify-the-two-role-exclusion-rules
 re_checked: 2026-10-19
 ---

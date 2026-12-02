@@ -2,6 +2,7 @@
 kind: change
 waits_on: []
 design_with: []
+workstream: name-the-stack-and-subject-in-every-alert
 recorded_by: scope-the-restart-alert-to-real-containers
 re_checked: 2026-10-19
 ---

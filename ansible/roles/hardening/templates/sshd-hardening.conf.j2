@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Key-only authentication, owned by the `hardening` role. `00-` so it sorts
+# first: sshd keeps the first value it reads for a keyword, and an image's own
+# drop-ins (e.g. 50-cloud-init.conf) may set these too.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin prohibit-password

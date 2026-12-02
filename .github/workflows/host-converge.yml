@@ -595,8 +595,8 @@ jobs:
           ansible-galaxy role install -r requirements.yml -p roles
 
       # Joins this runner to the tailnet the hosts are members of. SSH is only
-      # reachable this way: the cloud firewall admits the operator's range and
-      # nothing else, and widening it to a continuous-integration provider's
+      # reachable this way: outside a host's bootstrap the cloud firewall admits
+      # SSH from nowhere, and widening it to a continuous-integration provider's
       # address range would replace a boundary with a formality. The OAuth
       # client is scoped to this job's Environment like every other secret it
       # uses, and creates an ephemeral per-run node rather than a long-lived
@@ -826,9 +826,11 @@ jobs:
       # One residual path, named rather than hidden: a host that is on the
       # tailnet but whose `tailscale status` is unparseable satisfies that
       # `when:` — its POLARITY comment makes unparseable mean NOT connected, on
-      # purpose — and the join then fails with the censored error
-      # `docs/bootstrap-a-new-host.md` §6.3a describes. That is a loud failure on
-      # an already-diagnosable host, and §6.3a is the procedure for it.
+      # purpose — and the run then stops at the role's auth-key check, whose
+      # message names `tailscale_auth_key` and points at
+      # `docs/bootstrap-a-new-host.md` §6.3a for a host that is on the tailnet.
+      # That is a loud failure on an already-diagnosable host, and §6.3a is the
+      # procedure for it.
       - name: Converge this stack's host
         # Two handles for the reason the credential-proving step above states:
         # the inventory path is the stack's and everything else is the group's.
