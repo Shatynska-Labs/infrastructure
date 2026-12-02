@@ -55,17 +55,24 @@ Tests are derived in two passes (design D5). The first, before group 1, covers t
 - [x] 5.2 Add `HostRebootPending`, `HostRebootMetricAbsent` and `HostRebootMetricNotWrittenSinceBoot` per design D4, citing *A Pending Host Reboot Is Alerted On* in `openspec/specs/iac-platform-services/spec.md`. Verify with `.github/tests` asserting each rule's name, expression and `for:`, and that the runbook path is named. Run `promtool check rules` on the extracted rules if it is available locally; otherwise record it as not run.
   - Done. `HostRebootPending` names no host. By operator decision on 2026-11-30, the host is identified by its stack's own Slack channel; the spec scenario was amended first, and the assertion test-plan.md classified as *specified* for the old wording was then removed with it (design.md D4; test-plan.md, "Amended after derivation"). The stack label is the backlog entry `label-every-platform-alert-with-its-stack`.
   - `promtool` was not on this workstation, so it ran from the pinned `prom/prometheus:v3.16.0` image against the rules extracted from the compose file. `promtool check rules`: SUCCESS, 17 rules. `promtool test rules` passed for: `HostRebootPending` firing at 30 h plus 10 min and silent at about 28.4 h; `HostRebootMetricAbsent` silent at 29 min and firing at 31 min; `HostRebootMetricNotWrittenSinceBoot` silent at 14 min and firing at 16 min for a file older than the boot, while ignoring an application's metrics file, and silent for a file newer than the boot. The rule test file was a scratch file and is not committed.
-- [ ] 5.3 Verify (`openspec validate --all --strict`, `.github/tests`, `pre-commit run --all-files`), run the `build` review over PR 2's diff, and open PR 2. The operator merges it and confirms the platform deploy is healthy on both hosts.
+- [x] 5.3 Verify (`openspec validate --all --strict`, `.github/tests`, `pre-commit run --all-files`), run the `build` review over PR 2's diff, and open PR 2. The operator merges it and confirms the platform deploy is healthy on both hosts.
+  - PR #338 merged 2026-11-30T16:37:03Z as `3f63ec6`, which the operator confirmed. Platform Deploy run 46463957257 on that commit succeeded for `deploy (main-staging)` and `deploy (main-production)`. On 2026-12-01 at about 07:25 UTC, `docker ps` on both hosts showed `platform-node-exporter-1`, `platform-prometheus-1` and `platform-alertmanager-1` as `Up ... (healthy)`. `openspec validate --all --strict` was not used: it fails on 9 main specs already on the trunk, and CI runs `--all`, which passed 12/12.
 
 ## 6. Confirm the effect
 
-- [ ] 6.1 On both hosts, Prometheus shows `host_reboot_required` and none of the three new alerts firing (or `HostRebootPending` firing, if a reboot is genuinely pending and older than 30 hours).
+- [x] 6.1 On both hosts, Prometheus shows `host_reboot_required` and none of the three new alerts firing (or `HostRebootPending` firing, if a reboot is genuinely pending and older than 30 hours).
+  - Observed 2026-12-01 at about 07:25 UTC through each host's Prometheus API (`docker exec platform-prometheus-1 wget -qO- localhost:9090/api/v1/...`):
+    - staging: `host_reboot_required` 1, first-seen 1796053094;
+    - production: `host_reboot_required` 1, first-seen 1796053185;
+    - on both hosts, `HostRebootPending`, `HostRebootMetricAbsent`, `HostRebootMetricNotWrittenSinceBoot` and `TextfileMetricsUnreadable` were `inactive`, health `ok`.
+  - Both reboots have been pending for under 30 h. The marker dates from 2026-11-25, but first-seen is the converge time on 2026-11-30, as design D4 states.
 - [ ] 6.2 On `main-staging`, as root:
   - Stop the path unit, then write `/var/lib/host-metrics/reboot-required.prom` by hand (temp, `0644`, rename) with `host_reboot_required 1` and a first-seen time 31 hours ago. `HostRebootPending` reaches staging's own Slack channel, naming the runbook.
   - `systemctl start host-reboot-required-metric.service` (always-write mode); it resolves.
   - Then `touch -d` the file to a time before `node_boot_time_seconds`. `HostRebootMetricNotWrittenSinceBoot` fires after 15m. Start the service again; it resolves.
   - Then delete the file. `HostRebootMetricAbsent` fires after 30m. Start the service and the path unit; it resolves.
 - [ ] 6.3 Staging's automatic path: the next time a real update leaves `/run/reboot-required` on `main-staging`, observe that it rebooted at 03:00 UTC (`journalctl --list-boots`, `uptime`) and that the metric returned to `0`. Also record whether it rebooted on a marker that existed before a run with nothing to upgrade (design D4). If no such update arrives within the confirmation period, the operator decides whether to provoke one (`touch /run/reboot-required` before the day's upgrade run) or waive this observation.
+  - Partial, 2026-12-01: staging's marker dates from 2026-11-25 06:08 UTC. Its first upgrade run after the policy converged (06:31 UTC) left a scheduled systemd shutdown: `/run/systemd/shutdown/scheduled` reads `MODE=reboot`, `USEC=1796180400000000`, i.e. 2026-12-02 03:00 UTC. Production has no scheduled shutdown. Not yet observed: the reboot itself, and whether that run upgraded anything (`/var/log/unattended-upgrades/` is root-only).
 
 ## Workflow follow-up
 
