@@ -66,7 +66,7 @@ Tests are derived in two passes (design D5). The first, before group 1, covers t
     - production: `host_reboot_required` 1, first-seen 1796053185;
     - on both hosts, `HostRebootPending`, `HostRebootMetricAbsent`, `HostRebootMetricNotWrittenSinceBoot` and `TextfileMetricsUnreadable` were `inactive`, health `ok`.
   - Both reboots have been pending for under 30 h. The marker dates from 2026-11-25, but first-seen is the converge time on 2026-11-30, as design D4 states.
-- [ ] 6.2 On `main-staging`, as root:
+- [x] 6.2 On `main-staging`, as root:
   - Stop the path unit, then write `/var/lib/host-metrics/reboot-required.prom` by hand (temp, `0644`, rename) with `host_reboot_required 1` and a first-seen time 31 hours ago. `HostRebootPending` reaches staging's own Slack channel, naming the runbook.
   - `systemctl start host-reboot-required-metric.service` (always-write mode); it resolves.
   - Then `touch -d` the file to a time before `node_boot_time_seconds`. `HostRebootMetricNotWrittenSinceBoot` fires after 15m. Start the service again; it resolves.
@@ -82,3 +82,8 @@ Tests are derived in two passes (design D5). The first, before group 1, covers t
 ## Workflow follow-up
 
 - Archive: bring the branch back to the freshly fetched trunk and delete `docs/backlog/notice-a-pending-reboot-and-decide-what-does-it.md`. Update `alert-on-a-scheduled-units-own-output` (the directory and its contract exist), `close-public-ssh-and-manage-sshd-explicitly` (the reboot-half pointer) and `hold-every-platform-deploy-for-the-length-of-a-window` (no automatic production reboot to design with). Then commit the record and open its own pull request.
+
+## Not performed
+
+- Rebooting `main-production` by hand under `docs/runbook-reboot.md`, and seeing its `HostRebootPending` clear. This was not a task above, but the runbook's procedure was never run end to end by this change.
+  Reason: on 2026-12-02 the operator declined to reboot production now. They judged the staging observations sufficient for this change: all three alerts fired and cleared on staging, `HostRebootPending` fired in production's own channel, and staging's automatic reboot cleared the metric. Production still has a reboot pending, first seen 1796053185 (2026-11-30). Its `HostRebootPending` stays active until the operator reboots it. The runbook's step 4 check was run read-only against both hosts on 2026-12-02 and read each one correctly.
