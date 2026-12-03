@@ -52,7 +52,16 @@ It worked when:
 - the metric file reads `host_reboot_required 0`;
 - `findmnt` shows the data volume mounted at `/mnt/main`;
 - every container shows `Up` and, where it has a healthcheck, `(healthy)`. Give it another minute if some still show `(health: starting)`;
-- within a few minutes, Slack shows `HostRebootPending` resolved for that host.
+- `HostRebootPending` is no longer active. Within a few minutes of the boot, this prints only `status":"success`:
+
+  ```sh
+  # Linux, macOS, WSL — and the same line in Windows PowerShell
+  ssh shatynska-main-production 'docker exec platform-prometheus-1 wget -qO- localhost:9090/api/v1/alerts | grep -o -e alertname.:.HostRebootPending -e status.:.success || echo Prometheus not reachable'
+  ```
+
+  A line `alertname":"HostRebootPending` means the alert is still active. `Prometheus not reachable` means the check itself failed: wait for the containers to show `(healthy)` and run it again.
+
+  Do not wait for Slack to post `[RESOLVED]`. Alertmanager runs on the host and restarts with it, keeping no memory of what was firing, so the `[FIRING]` message is the last one Slack gets for that alert (observed on staging, 2026-12-02). The backlog entry `resolve-alerts-firing-across-a-host-reboot` covers this.
 
 If a container is not back, or `/mnt/main` is not mounted, that is an incident in its own right. `docs/runbook-rebuild.md` covers the host, and the platform's own alerts name the service.
 
