@@ -95,6 +95,13 @@ deploy_apps:
   - name: home
     public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ74kFmGGhd47tAKUAwCB/gypsUYFO1DkX7LDNyrjpMq home-deploy-main-production"
     probe_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICNmIMPcLYgFvgpkkdUeYG0BOEyiBhbxamBIZKcUPyeA home-probe-main-production"
+  # Private health diary for me.shatynska.com (repo Shatynska-Labs/me, image
+  # ghcr.io/shatynska-labs/me, private package). It has no database yet; its
+  # probe key is declared anyway, as `platform`'s is, and can only answer
+  # `absent`.
+  - name: me
+    public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGh3SkPMbW/Cg6HSL0PMd4CjlHOP5kWwzsq/ke/5MsN4 me-deploy-main-production"
+    probe_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP0o6gM+MbtJqZ6rUOwYcnvKU3bqdEfxRo1GMH2+S07F me-probe-main-production"
 
 # basis-api's own tree on the data volume, beneath the root-owned
 # `applications/` the environment declares (platform_data_volume_host_subdirs,
