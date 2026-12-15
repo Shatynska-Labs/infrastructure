@@ -365,7 +365,7 @@ services:
       start_period: 10s
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     restart: unless-stopped
     # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
     # its full history (28 d production, 29 d staging): production 269 MiB,
@@ -477,7 +477,7 @@ services:
       start_period: 15s
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     restart: unless-stopped
     # Memory: working-set peak read 2026-11-30 from each host's Prometheus over
     # its full history (28 d production, 29 d staging): production 325 MiB,
